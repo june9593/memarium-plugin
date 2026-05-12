@@ -40,6 +40,7 @@ describe("orchestrateCmd", () => {
     expect(parsed.mode).toBe("project");
     expect(parsed.project).toBe("browser-demo-src");
     expect(parsed.scan.imported).toBe(1);
+    expect(typeof parsed.memexInstalled).toBe("boolean");
     // Only browser-demo-src made it into spool. New layout: raw_sessions/<tool>/<project>/<date>/
     const spoolProjects = readdirSync(join(fakeHome, ".vibebook/session-repo/raw_sessions/claude"));
     expect(spoolProjects).toEqual(["browser-demo-src"]);
