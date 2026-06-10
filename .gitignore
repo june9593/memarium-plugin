@@ -5,6 +5,8 @@ dist/
 .vscode/
 .idea/
 .env*
+# Keep machine-local agent instructions untracked.
+AGENTS.md
 # docs/ contains the GitHub Pages site (Astro). Tracked in git.
 docs/node_modules/
 docs/dist/
