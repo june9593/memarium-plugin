@@ -39,6 +39,20 @@ describe("memoryQueryCmd", () => {
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: ["spool"],
           originDevice: null, accessCount: 0, lastAccess: null },
+        "working/code-memvc/task": { id: "working/code-memvc/task", type: "working",
+          scope: "project:code-memvc", project: "code-memvc", title: "Current task",
+          summary: "in-progress note", path: "memory/working/code-memvc/task.md",
+          status: "active", confidence: 0.7, importance: 2, createdAt: "2026-06-09",
+          updatedAt: "2026-06-09", validFrom: null, validTo: null, sourceSessions: [],
+          sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
+          originDevice: null, accessCount: 0, lastAccess: null },
+        "semantic/code-memvc/old": { id: "semantic/code-memvc/old", type: "semantic",
+          scope: "project:code-memvc", project: "code-memvc", title: "Old fact",
+          summary: "stale", path: "memory/semantic/code-memvc/old.md",
+          status: "superseded", confidence: 0.8, importance: 3, createdAt: "2026-05-01",
+          updatedAt: "2026-05-01", validFrom: null, validTo: null, sourceSessions: [],
+          sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
+          originDevice: null, accessCount: 0, lastAccess: null },
       },
     }));
     stdout = [];
@@ -66,5 +80,23 @@ describe("memoryQueryCmd", () => {
     const all = [...payload.core, ...payload.semantic, ...payload.procedures];
     const spool = all.find((x: any) => x.entry.id === "semantic/code-memvc/spool");
     expect(spool.whyRecalled).toContain("keyword");
+  });
+
+  it("payload includes working array", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    await memoryQueryCmd({ cwd: "/work/code-memvc" });
+    const payload = JSON.parse(stdout.join(""));
+    expect(Array.isArray(payload.working)).toBe(true);
+    expect(payload.working.map((x: any) => x.entry.id)).toContain("working/code-memvc/task");
+  });
+
+  it("conflicts includes superseded entries even though scoreMemories drops them", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    await memoryQueryCmd({ cwd: "/work/code-memvc" });
+    const payload = JSON.parse(stdout.join(""));
+    const conflictIds = payload.conflicts.map((x: any) => x.entry.id);
+    expect(conflictIds).toContain("semantic/code-memvc/old");
+    const supersededItem = payload.conflicts.find((x: any) => x.entry.id === "semantic/code-memvc/old");
+    expect(supersededItem.whyRecalled).toBe("superseded");
   });
 });
