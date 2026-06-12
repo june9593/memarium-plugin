@@ -90,4 +90,12 @@ describe("canonicalMemoryPath", () => {
     expect(canonicalMemoryPath(mk({ id: "semantic/code-memvc/spool", type: "semantic", project: "code-memvc" })))
       .toBe("memory/semantic/code-memvc/spool.md");
   });
+  it("rejects an invalid type (closes the type-traversal bypass)", () => {
+    expect(() => canonicalMemoryPath(mk({ type: "semantic/../core" as unknown as MemoryEntry["type"] })))
+      .toThrow(/invalid type/i);
+  });
+  it("rejects unsafe project / slug segments", () => {
+    expect(() => canonicalMemoryPath(mk({ project: "../escape" }))).toThrow(/unsafe project/i);
+    expect(() => canonicalMemoryPath(mk({ id: "semantic/.." }))).toThrow(/unsafe slug/i);
+  });
 });
