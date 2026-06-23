@@ -39,7 +39,7 @@ describe("memoryPrimerCmd", () => {
           status: "active", confidence: 0.9, importance: 4, createdAt: "2026-06-01",
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: ["spool"],
-          originDevice: null, accessCount: 0, lastAccess: null },
+          trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null },
         "procedural/code-memvc/bump": { id: "procedural/code-memvc/bump", type: "procedural",
           scope: "project:code-memvc", project: "code-memvc", title: "Bump and tag workflow",
           summary: "npm run build + vitest + version + tag", path: "memory/procedural/code-memvc/bump.md",
