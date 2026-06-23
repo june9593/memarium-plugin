@@ -39,9 +39,9 @@ describe("memoryQueryCmd", () => {
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: ["spool"],
           originDevice: null, accessCount: 0, lastAccess: null },
-        "working/code-memvc/task": { id: "working/code-memvc/task", type: "working",
+        "episodic/code-memvc/task": { id: "episodic/code-memvc/task", type: "episodic",
           scope: "project:code-memvc", project: "code-memvc", title: "Current task",
-          summary: "in-progress note", path: "memory/working/code-memvc/task.md",
+          summary: "in-progress note", path: "memory/episodic/code-memvc/task.md",
           status: "active", confidence: 0.7, importance: 2, createdAt: "2026-06-09",
           updatedAt: "2026-06-09", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
@@ -82,12 +82,15 @@ describe("memoryQueryCmd", () => {
     expect(spool.whyRecalled).toContain("keyword");
   });
 
-  it("payload includes working array", async () => {
+  it("payload includes episodes array", async () => {
     const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
     await memoryQueryCmd({ cwd: "/work/code-memvc" });
     const payload = JSON.parse(stdout.join(""));
-    expect(Array.isArray(payload.working)).toBe(true);
-    expect(payload.working.map((x: any) => x.entry.id)).toContain("working/code-memvc/task");
+    expect(Array.isArray(payload.episodes)).toBe(true);
+    expect(payload.episodes.map((x: any) => x.entry.id)).toContain("episodic/code-memvc/task");
+    // working/artifact buckets were removed with those unused types (#20)
+    expect(payload.working).toBeUndefined();
+    expect(payload.artifacts).toBeUndefined();
   });
 
   it("conflicts includes superseded entries even though scoreMemories drops them", async () => {
