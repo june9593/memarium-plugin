@@ -42,7 +42,7 @@ describe("orchestrateCmd", () => {
     expect(parsed.scan.imported).toBe(1);
     expect(typeof parsed.memexInstalled).toBe("boolean");
     // Only browser-demo-src made it into spool. New layout: raw_sessions/<tool>/<project>/<date>/
-    const spoolProjects = readdirSync(join(fakeHome, ".vibebook/session-repo/raw_sessions/claude"));
+    const spoolProjects = readdirSync(join(fakeHome, ".memarium/session-repo/raw_sessions/claude"));
     expect(spoolProjects).toEqual(["browser-demo-src"]);
   });
 
@@ -56,7 +56,7 @@ describe("orchestrateCmd", () => {
     const parsed = JSON.parse(out);
     expect(parsed.mode).toBe("global");
     expect(parsed.scan.imported).toBe(2);
-    const spoolProjects = readdirSync(join(fakeHome, ".vibebook/session-repo/raw_sessions/claude"));
+    const spoolProjects = readdirSync(join(fakeHome, ".memarium/session-repo/raw_sessions/claude"));
     // projectSlugFromPath("/home/test/foo") → "test-foo" (parent-basename rule)
     expect(new Set(spoolProjects)).toEqual(new Set(["browser-demo-src", "test-foo"]));
   });
