@@ -76,7 +76,15 @@ describe("buildPreparePayload — consumed = episodic sourceSessions ∪ skip le
     expect(p.meta.sessionsAlreadyDigested).toBe(2);
   });
 
-  it("exposes existing episodic ids per project (dedup hint), not topics/cards", async () => {
+  it("exposes only ACTIVE episodic ids as reuse hints (excludes superseded + pinned)", async () => {
+    // active e1 stays; a superseded and a pinned episodic must NOT be reuse
+    // candidates (superseded → don't resurrect; pinned → gated, would fail the
+    // non-gated memory-write batch on reuse).
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries: {
+      "episodic/code-memvc/e1": memEntry({ id: "episodic/code-memvc/e1", type: "episodic", path: "memory/episodic/code-memvc/e1.md" }),
+      "episodic/code-memvc/old": memEntry({ id: "episodic/code-memvc/old", type: "episodic", status: "superseded", path: "memory/episodic/code-memvc/old.md" }),
+      "episodic/code-memvc/pin": memEntry({ id: "episodic/code-memvc/pin", type: "episodic", status: "pinned", path: "memory/episodic/code-memvc/pin.md" }),
+    } }));
     const { buildPreparePayload } = await import("../../src/commands/prepare.js");
     const p = buildPreparePayload({ project: "code-memvc" }) as unknown as Record<string, unknown>;
     expect(p.existingEpisodes).toEqual({ "code-memvc": ["episodic/code-memvc/e1"] });

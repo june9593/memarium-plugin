@@ -60,16 +60,18 @@ describe("buildListProjectsPayload — memory-based counts + consumed tracking",
     expect((s as unknown as Record<string, unknown>).topics).toBeUndefined();
   });
 
-  it("survives a parseable-but-malformed memory index (non-object / missing-field entries)", async () => {
+  it("survives a parseable-but-malformed memory index (non-object / missing-field / bad-type entries)", async () => {
     writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries: {
       bad1: 42, bad2: null, bad3: { type: "episodic" /* no project */ },
+      bad4: { project: "code-memvc", type: "garbage" /* invalid type */, updatedAt: "2026-09-09" },
       good: memEntry({ id: "episodic/code-memvc/ok", type: "episodic",
         path: "memory/episodic/code-memvc/ok.md", sourceSessions: [uuid("s1")] }),
     } }));
     const { buildListProjectsPayload } = await import("../../src/commands/list-projects.js");
     expect(() => buildListProjectsPayload(repo)).not.toThrow();
     const s = buildListProjectsPayload(repo).projects.find((x) => x.project === "code-memvc")!;
-    expect(s.episodes).toBe(1); // only the well-formed entry counted
+    expect(s.episodes).toBe(1);  // only the well-formed entry counted
+    expect(s.memories).toBe(1);  // bad4 (invalid type) must NOT inflate the count
     expect(s.consumedSessions).toBe(2); // s1 (good episodic) + s2 (skip ledger)
   });
 });
