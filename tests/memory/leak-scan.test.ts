@@ -56,6 +56,8 @@ describe("scanLeaks — machine-specific paths + secrets are blocking; SHAs/emai
     const sha = scanLeaks("fixed in 0123456789abcdef0123456789abcdef01234567");
     expect(sha.some((h) => h.kind === "commit-sha" && h.severity === "warn")).toBe(true);
     expect(hasBlockingLeak("fixed in 0123456789abcdef0123456789abcdef01234567")).toBe(false);
+    // an UPPERCASE / mixed-case 40-hex SHA is still caught (case-insensitive)
+    expect(scanLeaks("regressed in 0123456789ABCDEF0123456789ABCDEF01234567").some((h) => h.kind === "commit-sha")).toBe(true);
     expect(scanLeaks("ping bob@contoso.com").some((h) => h.kind === "email")).toBe(true);
     expect(scanLeaks("tenant deadbeef-1234-5678-9abc-def012345678").some((h) => h.kind === "guid")).toBe(true);
   });
