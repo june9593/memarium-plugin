@@ -3,7 +3,7 @@ import { scanLeaks, hasBlockingLeak } from "../../src/memory/leak-scan.js";
 
 describe("scanLeaks — machine-specific paths + secrets are blocking; SHAs/emails/GUIDs warn", () => {
   it("flags a local absolute home path as a blocking leak (Unix + Windows)", () => {
-    const hits = scanLeaks("the fix is in /home/example-user/projects/DemoApp/apps/x.py near line 40");
+    const hits = scanLeaks("the fix is in /home/alice/repo/apps/x.py near line 40");
     expect(hits.some((h) => h.kind === "home-path" && h.severity === "high")).toBe(true);
     expect(hasBlockingLeak("see /home/bob/proj/y.ts")).toBe(true);
     // Windows home path (backslashes) — the security backstop must cover it too
@@ -19,7 +19,7 @@ describe("scanLeaks — machine-specific paths + secrets are blocking; SHAs/emai
   });
 
   it("does NOT flag repo-relative paths (those are the desired form)", () => {
-    expect(scanLeaks("edit apps/example_agent/DemoApp/agent/tools/filesystem.py")).toEqual([]);
+    expect(scanLeaks("edit apps/example_agent/svc/agent/tools/filesystem.py")).toEqual([]);
     expect(hasBlockingLeak("backend/services/supabase.py has class DBConnection")).toBe(false);
   });
 

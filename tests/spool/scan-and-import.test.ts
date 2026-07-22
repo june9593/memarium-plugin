@@ -32,7 +32,7 @@ describe("scanAndImport", () => {
   }
 
   it("imports new sessions: writes .md under raw_sessions/<tool>/<project>/<date>/", async () => {
-    const projDir = join(claudeProjectsDir, "-home-test-browser-demo-src");
+    const projDir = join(claudeProjectsDir, "-home-test-code-src");
     writeFakeJsonl(projDir, "abc-123", "/home/test/code/src");
 
     const result = await scanAndImport({ projectFilter: null });
@@ -56,7 +56,7 @@ describe("scanAndImport", () => {
   });
 
   it("writes ~/.memarium/session-repo/.memarium/index.json with the imported session entry", async () => {
-    const projDir = join(claudeProjectsDir, "-home-test-browser-demo-src");
+    const projDir = join(claudeProjectsDir, "-home-test-code-src");
     writeFakeJsonl(projDir, "abc-123", "/home/test/code/src");
 
     await scanAndImport({ projectFilter: null });
@@ -69,12 +69,12 @@ describe("scanAndImport", () => {
     const entry = Object.values(idx.entries)[0] as { sessionId: string; tool: string; project: string };
     expect(entry.sessionId).toBe("abc-123");
     expect(entry.tool).toBe("claude");
-    // browser-demo-src is the parent-basename slug for /home/test/code/src
-    expect(entry.project).toBe("browser-demo-src");
+    // code-src is the parent-basename slug for /home/test/code/src
+    expect(entry.project).toBe("code-src");
   });
 
   it("is idempotent — running twice imports 1 then 0 (mtime unchanged)", async () => {
-    const projDir = join(claudeProjectsDir, "-home-test-browser-demo-src");
+    const projDir = join(claudeProjectsDir, "-home-test-code-src");
     writeFakeJsonl(projDir, "abc-123", "/home/test/code/src");
 
     const r1 = await scanAndImport({ projectFilter: null });
@@ -86,15 +86,15 @@ describe("scanAndImport", () => {
   });
 
   it("with projectFilter, imports only sessions matching that project slug", async () => {
-    writeFakeJsonl(join(claudeProjectsDir, "-home-test-browser-demo-src"), "s1", "/home/test/code/src");
+    writeFakeJsonl(join(claudeProjectsDir, "-home-test-code-src"), "s1", "/home/test/code/src");
     writeFakeJsonl(join(claudeProjectsDir, "-home-test-foo"), "s2", "/home/test/foo");
 
-    const result = await scanAndImport({ projectFilter: "browser-demo-src" });
+    const result = await scanAndImport({ projectFilter: "code-src" });
     expect(result.imported).toBe(1);
 
     const spoolRoot = join(fakeHome, ".memarium/session-repo");
     const projectSlugs = readdirSync(join(spoolRoot, "raw_sessions/claude"));
-    expect(projectSlugs).toEqual(["browser-demo-src"]);
+    expect(projectSlugs).toEqual(["code-src"]);
   });
 
   it("skips meta-project paths (.worktrees-, *-workspacestorage)", async () => {

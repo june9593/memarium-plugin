@@ -53,8 +53,8 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
 
   it("orchestrate → list-projects → prepare all succeed end-to-end on a fresh machine", async () => {
     // Plant 2 sessions in the same project.
-    writeFakeJsonl(join(claudeProjectsDir, "-home-test-browser-demo-src"), "ses-1", "/home/test/code/src");
-    writeFakeJsonl(join(claudeProjectsDir, "-home-test-browser-demo-src"), "ses-2", "/home/test/code/src");
+    writeFakeJsonl(join(claudeProjectsDir, "-home-test-code-src"), "ses-1", "/home/test/code/src");
+    writeFakeJsonl(join(claudeProjectsDir, "-home-test-code-src"), "ses-2", "/home/test/code/src");
 
     // Pre-conditions: no ~/.memarium/ exists at all.
     expect(existsSync(join(fakeHome, ".memarium"))).toBe(false);
@@ -63,7 +63,7 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
     await orchestrateCmd({ mode: "project", cwd: "/home/test/code/src" });
     const orchestrateOut = JSON.parse(stdoutChunks.join(""));
     expect(orchestrateOut.mode).toBe("project");
-    expect(orchestrateOut.project).toBe("browser-demo-src");
+    expect(orchestrateOut.project).toBe("code-src");
     expect(orchestrateOut.scan.imported).toBe(2);
 
     // Spool was created on demand.
@@ -76,11 +76,11 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
     // Reset stdout for next call.
     stdoutChunks = [];
 
-    // Step 2: list-projects must show browser-demo-src with 2 sessions.
+    // Step 2: list-projects must show code-src with 2 sessions.
     await listProjectsCmd();
     const listOut = JSON.parse(stdoutChunks.join(""));
     expect(listOut.projects).toBeInstanceOf(Array);
-    const edgeSrc = listOut.projects.find((p: { project: string }) => p.project === "browser-demo-src");
+    const edgeSrc = listOut.projects.find((p: { project: string }) => p.project === "code-src");
     expect(edgeSrc).toBeDefined();
     expect(edgeSrc.totalSessions).toBeGreaterThanOrEqual(2);
 
@@ -90,7 +90,7 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
     // Step 3: prepare must return both new sessions.
     await prepareCmd({ cwd: "/home/test/code/src" });
     const prepareOut = JSON.parse(stdoutChunks.join(""));
-    expect(prepareOut.project).toBe("browser-demo-src");
+    expect(prepareOut.project).toBe("code-src");
     expect(prepareOut.newSessions).toBeInstanceOf(Array);
     expect(prepareOut.newSessions.length).toBe(2);
     const sessionIds = prepareOut.newSessions.map((s: { sessionId: string }) => s.sessionId).sort();
@@ -102,7 +102,7 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
     // Copilot's defaultStorageRoot() on macOS is:
     //   <HOME>/Library/Application Support/Code/User/workspaceStorage/
     // Use the legacy `chatSessions/<id>.json` format — minimal valid input.
-    writeFakeJsonl(join(claudeProjectsDir, "-home-test-browser-demo-src"), "claude-ses", "/home/test/code/src");
+    writeFakeJsonl(join(claudeProjectsDir, "-home-test-code-src"), "claude-ses", "/home/test/code/src");
 
     const wsHash = "abc123def456"; // workspace hash; arbitrary
     const wsDir = join(
