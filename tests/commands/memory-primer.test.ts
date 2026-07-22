@@ -16,13 +16,13 @@ describe("memoryPrimerCmd", () => {
     writeFileSync(join(fakeHome, ".memarium/config.json"), JSON.stringify({
       repoPath: repo, repoUrl: "", deviceBranch: "test", runner: "claude-cli",
     }));
-    // session index so cwd resolves to project "code-memvc"
+    // session index so cwd resolves to project "code-demo"
     writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({
       version: 1, entries: { "claude:s1": {
-        sessionId: "s1", shortId: "s1", tool: "claude", project: "code-memvc",
-        projectRaw: "/work/code-memvc", startedAt: "2026-01-01T00:00:00Z",
+        sessionId: "s1", shortId: "s1", tool: "claude", project: "code-demo",
+        projectRaw: "/work/code-demo", startedAt: "2026-01-01T00:00:00Z",
         endedAt: "2026-01-01T00:00:00Z", nameSlug: "x", displayName: "x",
-        relativePath: "raw_sessions/claude/code-memvc/2026-01-01/x__s1.md",
+        relativePath: "raw_sessions/claude/code-demo/2026-01-01/x__s1.md",
         sourcePath: "/x.jsonl", sourceMtimeMs: 1, sourceSha256: "x" } },
     }));
     writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({
@@ -33,16 +33,16 @@ describe("memoryPrimerCmd", () => {
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
           originDevice: null, accessCount: 0, lastAccess: null },
-        "semantic/code-memvc/spool": { id: "semantic/code-memvc/spool", type: "semantic",
-          scope: "project:code-memvc", project: "code-memvc", title: "Spool single md",
-          summary: "since 0.6.0", path: "memory/semantic/code-memvc/spool.md",
+        "semantic/code-demo/spool": { id: "semantic/code-demo/spool", type: "semantic",
+          scope: "project:code-demo", project: "code-demo", title: "Spool single md",
+          summary: "since 0.6.0", path: "memory/semantic/code-demo/spool.md",
           status: "active", confidence: 0.9, importance: 4, createdAt: "2026-06-01",
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: ["spool"],
           trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null },
-        "procedural/code-memvc/bump": { id: "procedural/code-memvc/bump", type: "procedural",
-          scope: "project:code-memvc", project: "code-memvc", title: "Bump and tag workflow",
-          summary: "npm run build + vitest + version + tag", path: "memory/procedural/code-memvc/bump.md",
+        "procedural/code-demo/bump": { id: "procedural/code-demo/bump", type: "procedural",
+          scope: "project:code-demo", project: "code-demo", title: "Bump and tag workflow",
+          summary: "npm run build + vitest + version + tag", path: "memory/procedural/code-demo/bump.md",
           status: "active", confidence: 0.95, importance: 4, createdAt: "2026-06-01",
           updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [],
           sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
@@ -63,10 +63,10 @@ describe("memoryPrimerCmd", () => {
 
   it("writes primer markdown to stdout and does NOT write _primer/ to disk", async () => {
     const { memoryPrimerCmd } = await import("../../src/commands/memory-primer.js");
-    await memoryPrimerCmd({ cwd: "/work/code-memvc" });
+    await memoryPrimerCmd({ cwd: "/work/code-demo" });
     const out = stdout.join("");
     // Assert 1: correct header + entry titles
-    expect(out).toContain("# Project memory: code-memvc");
+    expect(out).toContain("# Project memory: code-demo");
     expect(out).toContain("never npm publish");
     expect(out).toContain("Spool single md");
     expect(out).toContain("Bump and tag workflow");
@@ -87,13 +87,13 @@ describe("memoryPrimerCmd", () => {
     // cross-device memory from a frozen local snapshot.
     const primerDir = join(repo, "memory", "_primer");
     mkdirSync(primerDir, { recursive: true });
-    writeFileSync(join(primerDir, "code-memvc.md"), "# STALE do not use\n\nold cached primer\n");
+    writeFileSync(join(primerDir, "code-demo.md"), "# STALE do not use\n\nold cached primer\n");
 
     const { memoryPrimerCmd } = await import("../../src/commands/memory-primer.js");
-    await memoryPrimerCmd({ cwd: "/work/code-memvc" });
+    await memoryPrimerCmd({ cwd: "/work/code-demo" });
     const out = stdout.join("");
     expect(out).not.toContain("STALE do not use");
-    expect(out).toContain("# Project memory: code-memvc");
+    expect(out).toContain("# Project memory: code-demo");
     expect(out).toContain("never npm publish"); // rendered from the index, not the file
   });
 
@@ -113,7 +113,7 @@ describe("memoryPrimerCmd", () => {
       },
     }));
     const { memoryPrimerCmd } = await import("../../src/commands/memory-primer.js");
-    await memoryPrimerCmd({ cwd: "/work/code-memvc" });
+    await memoryPrimerCmd({ cwd: "/work/code-demo" });
     const out = stdout.join("");
     expect(out).toContain("never npm publish");      // local memory
     expect(out).toContain("sibling-device rule");    // overlay (sibling device) memory

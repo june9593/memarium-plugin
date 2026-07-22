@@ -3,7 +3,7 @@ import { memoryKey, type MemoryEntry } from "../../src/memory/types.js";
 
 describe("memoryKey", () => {
   it("is just the id (ids are globally unique slugs)", () => {
-    const e = { id: "core/example-workflow", type: "core" } as MemoryEntry;
-    expect(memoryKey(e)).toBe("core/example-workflow");
+    const e = { id: "core/user-workflow", type: "core" } as MemoryEntry;
+    expect(memoryKey(e)).toBe("core/user-workflow");
   });
 });

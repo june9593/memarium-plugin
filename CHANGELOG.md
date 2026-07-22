@@ -335,7 +335,7 @@ Writes stay local-only; the "unreviewed memory doesn't propagate" invariant is u
 
 ## 0.11.0 — 2026-06-30
 
-**Project identity from the git remote (P0a) — lockstep with npm vibebook 0.11.0.** The project a session/memory belongs to was keyed on the cwd's last two path segments (`~/code/demo` → `code-memvc`), so the same repo at a different path per device split into different projects and never aggregated. Identity is now the normalized git `origin` remote (`github.com-june9593-vibebook`), path-independent, with the path slug as fallback for non-git projects.
+**Project identity from the git remote (P0a) — lockstep with npm vibebook 0.11.0.** The project a session/memory belongs to was keyed on the cwd's last two path segments (`~/code/demo` → `code-demo`), so the same repo at a different path per device split into different projects and never aggregated. Identity is now the normalized git `origin` remote (`github.com-june9593-vibebook`), path-independent, with the path slug as fallback for non-git projects.
 
 - new `src/_shared/project-identity.ts` (mirror of npm canonical).
 - `_shared/project-resolve.ts` read chokepoint prefers the remote slug, path fallback.

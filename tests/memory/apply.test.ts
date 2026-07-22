@@ -6,7 +6,7 @@ import type { MemoryEntry } from "../../src/memory/types.js";
 
 function mk(over: Partial<MemoryEntry> = {}): MemoryEntry {
   return {
-    id: "core/example-workflow", type: "core", scope: "global", project: null,
+    id: "core/user-workflow", type: "core", scope: "global", project: null,
     title: "t", summary: "s", path: "", status: "active", confidence: 0.9, importance: 5,
     createdAt: "2026-06-12", updatedAt: "2026-06-12", validFrom: null, validTo: null,
     sourceSessions: [], sourceCommits: [], sourceFiles: [],
@@ -32,7 +32,7 @@ describe("applyMemoryItems", () => {
     expect(r.written).toBe(1);
     expect(existsSync(join(repo, "memory/core/_global/user-workflow.md"))).toBe(true);
     const idx = JSON.parse(readFileSync(join(repo, ".memarium/index.memory.json"), "utf8"));
-    expect(idx.entries["core/example-workflow"].path).toBe("memory/core/_global/user-workflow.md");
+    expect(idx.entries["core/user-workflow"].path).toBe("memory/core/_global/user-workflow.md");
   });
 
   it("normalizes a thin entry (undefined arrays/summary) instead of crashing (#37)", async () => {
