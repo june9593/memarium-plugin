@@ -24,7 +24,7 @@ the fields can't.
     "importance": 3,
     "confidence": 0.9,
     "sourceSessions": ["abc12345-6789-4abc-8def-0123456789ab"],
-    "sourceFiles": ["sample/browser/ui/.../foo.mm"],
+    "sourceFiles": ["src/app/ui/window.mm"],
     "sourceCommits": ["0a1b2c3d4e5f"],
     "entities": ["FooController", "ExampleStatusBar", "fullscreen"]
   },
