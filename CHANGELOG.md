@@ -7,15 +7,19 @@
 - Claude Code saves hook output over 10,000 characters to a file and shows the
   model only a short preview. The primer had no total size limit and could produce long output, so the startup context lost everything after
   its first section unless the agent read the saved file.
-- The hook now renders a compact primer with a hard 8,000-character ceiling:
-  core rules keep their summaries; project facts and procedures are listed by
-  title, and recall returns their summaries and the paths to their bodies. On
-  the store that prompted this fix, the hook output was reduced to fit the limit with all three sections present.
+- The hook now renders a compact primer with a hard 8,000-character ceiling.
+  Core rules load their full Markdown body, read from the store each entry came
+  from (local repo or aggregated overlay) through its canonical path, with the
+  `memory/` containment, symlink and identity checks; project facts and
+  procedures are listed by title, and recall returns their summaries and the
+  paths to their bodies. On the store that prompted this fix, the hook output
+  was reduced to fit the limit, with all six core rules in full and all
+  three sections present.
 - Under the ceiling, entries are admitted in priority order — core rules, then
   procedures, then facts — and an entry that does not fit is skipped without
-  blocking later entries that do. A core rule whose summary alone would break
-  the ceiling is listed by title with a pointer to `/memarium-context`. Each
-  section still reports how many entries were left out.
+  blocking later entries that do. A core rule falls back from its body to its
+  summary, then to its title with a pointer to recall; no rule is cut mid-text.
+  Each section still reports how many entries were left out.
 - `/memarium-context`, recall overviews, and evaluation keep the full-summary
   primer.
 - Add renderer, command, and hook-wrapper regressions, align the README, and
