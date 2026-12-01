@@ -1,4 +1,5 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
+import { loadSessionTimes } from "../memory/evidence-time.js";
 import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
 import { scoreMemories, usedIds } from "../memory/score.js";
@@ -112,7 +113,8 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
   overlayUsage(entries, loadUsage(cfg.repoPath));
 
   const query = (opts.q ?? "").trim();
-  const scoreQuery = { project: projectFilter, text: query, type: null, now };
+  const sessionTimes = loadSessionTimes(cfg.repoPath);
+  const scoreQuery = { project: projectFilter, text: query, type: null, now, sessionTimes };
   const scored = scoreMemories(entries, scoreQuery);
 
   // R2 resurrect valve (READ ONLY, shared with memory-query): scoreMemories
@@ -181,7 +183,7 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
   // No query → this is a "what do we know here" overview; include the primer
   // (same live render as the SessionStart hook) as a coarse header.
   if (!query && projectFilter) {
-    const primer = renderPrimer(projectFilter, entries);
+    const primer = renderPrimer(projectFilter, entries, { sessionTimes });
     if (primer.trim()) payload.primer = primer;
   }
 

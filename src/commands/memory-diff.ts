@@ -2,6 +2,7 @@ import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
 import { listProposals, readProposal, type MemoryProposal } from "../memory/proposal-store.js";
 import type { MemoryEntry } from "../memory/types.js";
+import type { TimeOrderVerdict } from "../memory/evidence-time.js";
 
 export interface MemoryDiffOptions { id?: string; json?: boolean; }
 
@@ -32,6 +33,8 @@ interface DiffView {
   fieldChanges: FieldChange[];
   oldBody: string | null;   // reference to current live entry's file path (NOT its body); null on create
   newBody: string;
+  /** Observation-time order recorded by memory-propose ([] when none). */
+  evidence: TimeOrderVerdict[];
   display: DiffDisplay;
 }
 
@@ -80,8 +83,16 @@ function buildView(p: MemoryProposal, live: MemoryEntry | undefined): DiffView {
     targetKey: p.targetKey, proposedEntryId: p.proposedEntryId, action: p.action,
     rationale: p.rationale, sourceSession: p.sourceSession,
     fieldChanges: changes, oldBody: live ? `(current: ${live.path})` : null, newBody: body,
+    evidence: Array.isArray(p.evidence) ? p.evidence : [],
     display,
   };
+}
+
+/** One line per replacement: when each side's evidence was observed. */
+function evidenceLines(v: DiffView, indent: string): string[] {
+  const at = (x: { observedAt?: unknown } | undefined) => (x && typeof x.observedAt === "string" ? x.observedAt : "unverified");
+  return v.evidence.map((e) =>
+    `${indent}observed: replacement ${at(e.item)} · current ${e.targetId} ${at(e.target)} → ${e.order}${e.blocked ? " (held for review)" : ""}`);
 }
 
 function typeLabel(d: DiffDisplay): string {
@@ -102,6 +113,7 @@ function renderList(views: DiffView[]): string {
     lines.push(`    ${d.summary}`);
     const src = d.sourceSession ? `src ${d.sourceSession} · ` : "";
     lines.push(`    ${src}imp ${d.importance}`);
+    lines.push(...evidenceLines(v, "    "));
   });
   lines.push("");
   lines.push("Full body: memory-diff --id <targetKey>");
@@ -117,6 +129,7 @@ function renderDetail(v: DiffView): string {
     `src ${d.sourceSession ?? "—"} · imp ${d.importance} · conf ${d.confidence}`,
   ];
   if (d.rationale) lines.push(`rationale: ${d.rationale}`);
+  lines.push(...evidenceLines(v, ""));
   if (d.action !== "create" && v.fieldChanges.length) {
     lines.push("changes:");
     for (const c of v.fieldChanges) lines.push(`  ${c.field}: ${c.old ?? "(none)"} → ${c.new ?? "(none)"}`);

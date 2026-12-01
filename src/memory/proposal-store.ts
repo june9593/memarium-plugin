@@ -6,6 +6,7 @@ import { assertNoSymlinkedComponent } from "../qa/path-guard.js";
 import { memariumHome } from "../memarium-home.js";
 import type { MemoryEntry } from "./types.js";
 import type { MemoryAction } from "./gate.js";
+import type { TimeOrderVerdict } from "./evidence-time.js";
 
 export interface MemoryProposal {
   proposalId: string;       // = flatTargetKey
@@ -15,6 +16,10 @@ export interface MemoryProposal {
   rationale: string | null;
   sourceSession: string | null;
   createdAt: string;        // ISO
+  /** Observation-time order of each replacement this proposal makes, computed
+   *  by memory-propose from the spool index (absent when it replaces nothing).
+   *  Display only for the reviewer; approval does not re-check it. */
+  evidence?: TimeOrderVerdict[];
   proposal: { entry: MemoryEntry; body: string };
 }
 

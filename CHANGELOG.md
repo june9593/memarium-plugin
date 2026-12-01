@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.22.11 — 2026-12-02
+
+### A late, older observation no longer replaces a newer fact
+
+- `memory-write` used to apply any `supersedes`, and any rewrite of an existing
+  id, without comparing times. An August observation digested in December
+  could therefore retire an October fact, with or without `validFrom`.
+- A replacement of a current fact (an item that names it in `supersedes`, or
+  rewrites its title, summary, body, validity or status under the same id) now
+  goes live only when its evidence is not older than the fact's. Otherwise the
+  whole batch is refused, nothing is written, and the error names both
+  observation times.
+- Observation time is computed by the plugin: the latest `endedAt` (else
+  `startedAt`) that the spool index records for the sessions an entry cites in
+  `sourceSessions`. `validFrom`/`validTo` (validity), `createdAt`/`updatedAt`
+  (write time) and the text of a session id are never used for it. A session
+  the spool does not vouch for, an ambiguous short id, or a missing or
+  implausible time counts as unknown.
+- A newer observation still replaces the fact, and so does a correction the
+  user makes now, even when its validity starts earlier than the record it
+  corrects. A same-id write that only adds receipts, entities or other metadata
+  is not a replacement.
+- Unknown observation times are handled explicitly. A replacement without
+  verified evidence cannot displace a fact whose observation time is verified;
+  it is refused like an older one. A fact without a verified observation time
+  cannot be ordered, so it is replaced as before, and the write report lists it
+  under `timeOrder` as `unverified-target`.
+- `memory-propose` now also accepts the replacements `memory-write` refuses,
+  so a correction is queued for review instead of lost. Every proposal that
+  replaces a fact records both observation times in `evidence`, `memory-diff`
+  shows them, and `memory-approve` applies the proposal as before. Gated
+  changes are unchanged.
+- Recall and `memory-query` recency, and the primer's recency tiebreak, use the
+  write time capped at the verified observation time. A late import of an old
+  observation no longer ranks as recent; an entry without verified evidence
+  keeps its write time.
+- No memory field or status was added, so older clients read the store as
+  before. Proposals gain an optional `evidence` field and the `memory-write`
+  report an optional `timeOrder` field.
+
 ## 0.22.10 — 2026-11-23
 
 ### Stop recording weak Chinese matches as used
