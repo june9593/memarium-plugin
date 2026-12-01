@@ -48,7 +48,9 @@ function proposeStalenessFixes(repoPath: string, idx: MemoryIndex, report: LintR
       createdAt: new Date().toISOString(), // full ISO, matching memory-propose + the MemoryProposal.createdAt contract
       proposal: { entry: fixed, body: readBody(repoPath, live) },
     };
-    writeProposal(repoPath, p);
+    // One pending proposal per target: a different change already waiting for
+    // review is kept, and this staleness fix is not queued over it.
+    try { writeProposal(repoPath, p); } catch { continue; }
     queued.push(tKey);
   }
   return queued;

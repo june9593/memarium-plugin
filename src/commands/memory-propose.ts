@@ -2,13 +2,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
 import { isGatedChange, targetKey, deriveAction, canonicalMemoryPath } from "../memory/gate.js";
-import { writeProposal, flatTargetKey, type MemoryProposal } from "../memory/proposal-store.js";
+import { publishProposal, readProposal, sameChange, flatTargetKey, type MemoryProposal } from "../memory/proposal-store.js";
+import { readFileSync as readFile, unlinkSync } from "node:fs";
 import { assertNoBlockingLeak } from "../memory/leak-scan.js";
-import { checkTimeOrder, loadSessionTimes, readStoredBody } from "../memory/evidence-time.js";
+import { checkTimeOrder, factVersion, loadFactState } from "../memory/evidence-time.js";
 import type { MemoryEntry } from "../memory/types.js";
 
 export interface MemoryProposeOptions { inputPath?: string; }
-export interface MemoryProposeReport { proposed: number; paths: string[]; targetKeys: string[]; proposedEntryIds: string[] }
+export interface MemoryProposeReport {
+  proposed: number; paths: string[]; targetKeys: string[]; proposedEntryIds: string[];
+  /** Batch indexes (0-based) that repeated an earlier item's change and were queued once. */
+  duplicateItems?: number[];
+  /** Targets whose exact same change was already pending: left untouched (not counted in `proposed`). */
+  alreadyPending?: string[];
+}
 
 interface InputItem { entry: MemoryEntry; body: string; rationale?: string; sourceSession?: string; }
 
@@ -25,47 +32,103 @@ export async function memoryProposeCmd(opts: MemoryProposeOptions): Promise<Memo
   assertNoBlockingLeak(items, "memory-propose");
 
   // Observation-time order of every replacement, computed by code from the
-  // spool index (never from the item's own fields). It decides which non-gated
-  // items may be queued, and it is recorded on the proposal so the reviewer sees
-  // when each side's evidence was observed. Each proposal is approved on its own,
-  // so each item is ordered against live memory only, not against its batch.
-  const times = loadSessionTimes(cfg.repoPath);
-  const order = items.flatMap((it, i) =>
-    checkTimeOrder([it], idx.entries, times, (e) => readStoredBody(cfg.repoPath, e)).map((v) => ({ ...v, index: i })));
+  // session indexes (never from the item's own fields). It decides which
+  // non-gated items may be queued, and it is recorded on the proposal for the
+  // reviewer. Each proposal is approved on its own, so each item is ordered
+  // against what readers see now, not against the rest of its batch.
+  const state = loadFactState(cfg.repoPath);
+  const order = items.flatMap((it, i) => checkTimeOrder([it], state).map((v) => ({ ...v, index: i })));
 
   // Validate every item needs review before writing any proposal: a gated
-  // change, or a replacement memory-write refuses because its evidence is not
-  // verifiably newer than the fact it replaces.
+  // change, or a change memory-write refuses for lack of verified newer evidence.
   items.forEach(({ entry }, i) => {
     if (!isGatedChange(entry, idx.entries) && !order.some((v) => v.index === i && v.blocked)) {
       throw new Error(
         `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) ` +
-        `and is not a replacement held back by observation time — use memory-write`,
+        `and is not a change held back for lack of verified newer evidence — use memory-write`,
       );
     }
   });
 
+  // One pending proposal per target, checked before anything is queued: two
+  // items of this batch, or an item and an already-pending proposal, that make
+  // DIFFERENT changes to the same target are refused, and the pending one is
+  // kept. The same change repeated is queued once.
+  const keys = items.map(({ entry }) => targetKey(entry));
+  const firstOf = new Map<string, number>();
+  const duplicateItems: number[] = [];
+  items.forEach((it, i) => {
+    const k = keys[i]!;
+    const j = firstOf.get(k);
+    if (j === undefined) { firstOf.set(k, i); return; }
+    if (!sameChange(items[j]!, it)) {
+      throw new Error(
+        `memory-propose: items ${j} and ${i} make different changes to "${k}"; nothing was queued — ` +
+        `queue one, have it reviewed (memory-approve / memory-reject), then propose the other`,
+      );
+    }
+    duplicateItems.push(i);
+  });
+  const alreadyPending: string[] = [];
+  for (const [k, i] of firstOf) {
+    const pending = readProposal(cfg.repoPath, k);
+    if (pending && sameChange(pending.proposal, items[i]!)) { alreadyPending.push(k); continue; }
+    if (pending) {
+      throw new Error(
+        `memory-propose: a different proposal for "${k}" is already pending (proposed entry "${pending.proposedEntryId}", ` +
+        `queued ${pending.createdAt}); nothing was queued — review it with memory-diff --id ${k}, ` +
+        `memory-approve or memory-reject it, then propose again`,
+      );
+    }
+  }
+
   const paths: string[] = [];
   const targetKeys: string[] = [];
   const proposedEntryIds: string[] = [];
-  items.forEach(({ entry, body, rationale, sourceSession }, i) => {
-    entry.path = canonicalMemoryPath(entry); // paths are non-authoritative; normalize so the queued item is always approvable
-    const tKey = targetKey(entry);
-    const evidence = order.filter((v) => v.index === i).map(({ index: _index, ...v }) => v);
-    const p: MemoryProposal = {
-      proposalId: flatTargetKey(tKey),
-      targetKey: tKey,
-      proposedEntryId: entry.id,
-      action: deriveAction(entry, idx.entries),
-      rationale: rationale ?? null,
-      sourceSession: sourceSession ?? null,
-      createdAt: new Date().toISOString(),
-      ...(evidence.length > 0 ? { evidence } : {}),
-      proposal: { entry, body },
-    };
-    paths.push(writeProposal(cfg.repoPath, p));
-    targetKeys.push(tKey);
-    proposedEntryIds.push(entry.id);
-  });
-  return { proposed: items.length, paths, targetKeys, proposedEntryIds };
+  const created: Array<{ path: string; data: string }> = [];
+  try {
+    for (const [tKey, i] of firstOf) {
+      // The same change already waiting keeps its first queue time, target
+      // version and time order: re-queuing must not refresh what the reviewer
+      // is asked to confirm.
+      if (alreadyPending.includes(tKey)) continue;
+      const { entry, body, rationale, sourceSession } = items[i]!;
+      entry.path = canonicalMemoryPath(entry); // paths are non-authoritative; normalize so the queued item is always approvable
+      const evidence = order.filter((v) => v.index === i).map(({ index: _index, ...v }) => v);
+      const target = state.view[tKey];
+      const p: MemoryProposal = {
+        proposalId: flatTargetKey(tKey),
+        targetKey: tKey,
+        proposedEntryId: entry.id,
+        action: deriveAction(entry, idx.entries),
+        rationale: rationale ?? null,
+        sourceSession: sourceSession ?? null,
+        createdAt: new Date().toISOString(),
+        ...(evidence.length > 0 ? { evidence } : {}),
+        targetVersion: factVersion(target, target ? state.readBody(tKey, target) : null),
+        proposal: { entry, body },
+      };
+      // Atomic, no-overwrite publication: another writer may have filled the
+      // slot since the check above.
+      const r = publishProposal(cfg.repoPath, p);
+      if (!r.created) { alreadyPending.push(tKey); continue; }
+      created.push({ path: r.path, data: readFile(r.path, "utf8") });
+      paths.push(r.path);
+      targetKeys.push(tKey);
+      proposedEntryIds.push(entry.id);
+    }
+  } catch (err) {
+    // All or nothing: take back what this call published (only files still
+    // exactly as written), then report the refusal.
+    for (const c of created) {
+      try { if (readFile(c.path, "utf8") === c.data) unlinkSync(c.path); } catch { /* gone or changed: leave it */ }
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`memory-propose: nothing was queued — ${msg}`);
+  }
+  return {
+    proposed: paths.length, paths, targetKeys, proposedEntryIds,
+    ...(duplicateItems.length ? { duplicateItems } : {}),
+    ...(alreadyPending.length ? { alreadyPending } : {}),
+  };
 }

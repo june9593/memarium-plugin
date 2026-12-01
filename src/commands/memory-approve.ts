@@ -6,8 +6,14 @@ import { readProposal, deleteProposal } from "../memory/proposal-store.js";
 import { assertNoSymlinkedComponent } from "../qa/path-guard.js";
 import { isSafePathSegment } from "../memory/gate.js";
 import type { MemoryEntry } from "../memory/types.js";
+import { factVersion, loadFactState } from "../memory/evidence-time.js";
 
-export interface MemoryApproveOptions { id?: string; }
+export interface MemoryApproveOptions {
+  id?: string;
+  /** The target's current version, as memory-diff shows it, when the reviewer
+   *  approves over a target that changed after the proposal was queued. */
+  confirmTarget?: string;
+}
 export interface MemoryApproveReport {
   applied: number; written: number; superseded: number;
   primersRefreshed: string[]; path: string;
@@ -48,6 +54,26 @@ export async function memoryApproveCmd(opts: MemoryApproveOptions): Promise<Memo
   const cfg = readPluginConfig();
   const prop = readProposal(cfg.repoPath, opts.id);
   if (!prop) throw new Error(`memory-approve: no pending proposal for "${opts.id}"`);
+
+  // The reviewer judged the proposal against the target as it was when it was
+  // queued. If the target changed since (a newer fact landed, another approval,
+  // a sibling device), applying would silently overwrite a version nobody
+  // reviewed: refuse unless the reviewer confirms the CURRENT version.
+  // Proposals queued before 0.22.11 carry no version and apply as before.
+  if (typeof prop.targetVersion === "string") {
+    const state = loadFactState(cfg.repoPath);
+    const current = state.view[prop.targetKey];
+    const now = factVersion(current, current ? state.readBody(prop.targetKey, current) : null);
+    if (now !== prop.targetVersion && opts.confirmTarget !== now) {
+      throw new Error(
+        `memory-approve: "${prop.targetKey}" changed after this proposal was queued ` +
+        `(queued against version ${prop.targetVersion}; current version ${now}` +
+        `${current ? `: "${current.summary}" [${current.status}]` : ", no longer present"}); nothing was applied. ` +
+        `Review the current version with memory-diff --id ${prop.targetKey}, then run ` +
+        `memory-approve --id ${prop.targetKey} --confirm-target ${now} to apply over it, or memory-reject it.`,
+      );
+    }
+  }
 
   // Controlled apply: call the gate-agnostic primitive directly (no gate
   // pre-check). This is the ONLY caller permitted to apply a gated change.

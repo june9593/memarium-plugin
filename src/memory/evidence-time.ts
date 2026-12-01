@@ -1,10 +1,14 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { loadIndex } from "../_shared/index-store.js";
+import { REPO_DATA_DIR } from "../_shared/repo-data-dir.js";
 import { assertNoSymlinkedComponent } from "../qa/path-guard.js";
 import { calendarDate, epochMs } from "./dates.js";
 import { canonicalMemoryPath, supersedesId } from "./gate.js";
 import { KNOWN_TOOLS, SESSION_ID_PREFIX_MIN } from "./known-sessions.js";
+import { loadMemoryIndex } from "./index-store.js";
+import { aggregatedOverlayPath, resolveMemoryView } from "./source-resolver.js";
 import type { MemoryEntry } from "./types.js";
 
 /**
@@ -16,23 +20,19 @@ import type { MemoryEntry } from "./types.js";
  *  - validity (`validFrom` / `validTo`): when the fact holds in the world. It is
  *    authored, and a legitimate correction may reach back before the record it
  *    corrects, so it says nothing about which observation is newer.
- *  - observation (this module): when the evidence was seen. Derived by CODE from
- *    the spool index (`.memarium/index.json`): the `endedAt` (else `startedAt`)
- *    that sync/import copied from the transcript of each session the entry cites
- *    in `sourceSessions`. Never parsed out of a session-id string, never taken
- *    from a field or flag the writer sets.
+ *  - observation (this module): when the evidence was seen, derived by CODE from
+ *    session indexes that sync writes from the transcripts — the device's spool
+ *    index (`.memarium/index.json`) and, when present, the cross-device index CI
+ *    aggregates on main (`.memarium/index.aggregated.json` in the overlay). A
+ *    cited session counts only when exactly one session identity (tool +
+ *    sessionId) of the entry's project matches it. Never parsed out of a
+ *    session-id string, never taken from a field or flag the writer sets.
  *  - write time (`createdAt` / `updatedAt`): when the row was written. Authored,
- *    and a late import is written today about something seen months ago, so it is
- *    never used as observation time.
- *
- * A session the spool index does not vouch for (absent, pruned, from another
- * device, a short id matching several sessions, a missing or implausible time)
- * contributes nothing: an entry none of whose sessions resolve has an UNKNOWN
- * observation time, and callers handle that case explicitly.
+ *    and a late import is written today about something seen months ago, so it
+ *    is never used as observation time.
  */
 
-/** Full sessionId → observation instant (epoch ms) for every well-formed spool row. */
-export type SessionTimes = ReadonlyMap<string, number>;
+export const AGGREGATED_SESSION_INDEX_REL = `${REPO_DATA_DIR}/index.aggregated.json`;
 
 const MIN_PLAUSIBLE_MS = Date.UTC(2000, 0, 1);
 const FUTURE_SLACK_MS = 24 * 3600 * 1000;
@@ -41,101 +41,168 @@ function plausible(t: number | null, nowMs: number): number | null {
   return t !== null && t >= MIN_PLAUSIBLE_MS && t <= nowMs + FUTURE_SLACK_MS ? t : null;
 }
 
-/** Observation instants from the spool index. A row counts only when it is
- *  well formed (non-empty sessionId, a supported tool, map key `${tool}:${id}`)
- *  and carries a plausible time: the extractors stamp epoch 0 when a transcript
- *  has no timestamps, and a time past tomorrow cannot be an observation. An
- *  absent or unreadable index yields an empty map: every observation unknown. */
-export function loadSessionTimes(repoPath: string, nowMs: number = Date.now()): Map<string, number> {
-  const out = new Map<string, number>();
-  let rows: Record<string, unknown>;
-  try {
-    const spool = loadIndex(repoPath) as { entries?: unknown };
-    rows = spool && typeof spool.entries === "object" && spool.entries !== null
-      ? spool.entries as Record<string, unknown>
-      : {};
-  } catch {
-    return out;
-  }
-  for (const [key, row] of Object.entries(rows)) {
-    if (!row || typeof row !== "object") continue;
-    const r = row as { tool?: unknown; sessionId?: unknown; startedAt?: unknown; endedAt?: unknown };
-    if (typeof r.sessionId !== "string" || r.sessionId.length === 0) continue;
-    if (typeof r.tool !== "string" || !KNOWN_TOOLS.has(r.tool) || key !== `${r.tool}:${r.sessionId}`) continue;
-    const t = plausible(epochMs(r.endedAt), nowMs) ?? plausible(epochMs(r.startedAt), nowMs);
-    if (t === null) continue;
-    const prev = out.get(r.sessionId);
-    out.set(r.sessionId, prev === undefined ? t : Math.max(prev, t));
-  }
-  return out;
+export interface SessionRow {
+  key: string;            // `${tool}:${sessionId}` — the session's identity
+  sessionId: string;
+  project: string | null;
+  at: number;             // observation instant (epoch ms): endedAt, else startedAt
 }
 
-/** Observation instant of one cited session, or null. Exact id first; a legacy
- *  short id (≥ SESSION_ID_PREFIX_MIN chars) resolves by prefix in either
- *  direction, but only when exactly one spool session matches. */
-export function sessionObservedAt(sourceSession: unknown, times: SessionTimes): number | null {
-  if (typeof sourceSession !== "string" || sourceSession.length === 0) return null;
-  const exact = times.get(sourceSession);
-  if (exact !== undefined) return exact;
-  if (sourceSession.length < SESSION_ID_PREFIX_MIN) return null;
-  let found: number | null = null;
-  let matches = 0;
-  for (const [id, t] of times) {
-    if (id.length < SESSION_ID_PREFIX_MIN) continue;
-    if (id.startsWith(sourceSession) || sourceSession.startsWith(id)) {
-      matches++;
-      if (matches > 1) return null;
-      found = t;
-    }
+/** Observation instants of the sessions the indexes vouch for. Lookups are
+ *  cached per cited id, so a short or unknown id scans the index once. */
+export class SessionTimes {
+  private readonly byId = new Map<string, SessionRow[]>();
+  private readonly memo = new Map<string, SessionRow[]>();
+  /** Lookups that had to scan every session (exposed for tests). */
+  scans = 0;
+
+  add(row: SessionRow): void {
+    const list = this.byId.get(row.sessionId);
+    if (list) list.push(row); else this.byId.set(row.sessionId, [row]);
+    this.memo.clear();
   }
-  return found;
+
+  get size(): number { return this.byId.size; }
+
+  /** Rows whose sessionId is the cited id, or — for a legacy short id of at
+   *  least SESSION_ID_PREFIX_MIN chars — a prefix relation in either direction. */
+  private candidates(id: string): SessionRow[] {
+    const hit = this.memo.get(id);
+    if (hit) return hit;
+    let rows = this.byId.get(id) ?? [];
+    if (rows.length === 0 && id.length >= SESSION_ID_PREFIX_MIN) {
+      this.scans++;
+      const found: SessionRow[] = [];
+      for (const [sid, list] of this.byId) {
+        if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) found.push(...list);
+      }
+      rows = found;
+    }
+    this.memo.set(id, rows);
+    return rows;
+  }
+
+  /** The one session a cited id names for an entry of `project` (null = any
+   *  project), or null when no session or more than one identity matches. */
+  resolve(id: unknown, project: string | null): SessionRow | null {
+    if (typeof id !== "string" || id.length === 0) return null;
+    let rows = this.candidates(id);
+    if (project !== null) rows = rows.filter((r) => r.project === project);
+    if (rows.length === 0) return null;
+    const first = rows[0]!;
+    return rows.every((r) => r.key === first.key) ? first : null;
+  }
 }
+
+function readRows(read: () => unknown): Record<string, unknown> {
+  try {
+    const parsed = read() as { version?: unknown; entries?: unknown } | null;
+    if (!parsed || parsed.version !== 1 || typeof parsed.entries !== "object" || parsed.entries === null) return {};
+    return parsed.entries as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+/** Load observation times from the device's spool index and, unless
+ *  `overlayRoot` is null, the cross-device aggregated index. A row counts only when it is well formed
+ *  (non-empty sessionId, a supported tool, key `${tool}:${sessionId}`) and has a
+ *  plausible time: the extractors stamp epoch 0 when a transcript has no
+ *  timestamps, and a time past tomorrow cannot be an observation. The device's
+ *  own row wins over the aggregated copy of the same session. An absent or
+ *  unreadable index contributes nothing. */
+export function loadSessionTimes(
+  repoPath: string,
+  opts: { nowMs?: number; overlayRoot?: string | null } = {},
+): SessionTimes {
+  const nowMs = opts.nowMs ?? Date.now();
+  const times = new SessionTimes();
+  const seen = new Set<string>();
+  const ingest = (rows: Record<string, unknown>) => {
+    for (const [key, row] of Object.entries(rows)) {
+      if (seen.has(key) || !row || typeof row !== "object") continue;
+      const r = row as { tool?: unknown; sessionId?: unknown; project?: unknown; startedAt?: unknown; endedAt?: unknown };
+      if (typeof r.sessionId !== "string" || r.sessionId.length === 0) continue;
+      if (typeof r.tool !== "string" || !KNOWN_TOOLS.has(r.tool) || key !== `${r.tool}:${r.sessionId}`) continue;
+      const at = plausible(epochMs(r.endedAt), nowMs) ?? plausible(epochMs(r.startedAt), nowMs);
+      if (at === null) continue;
+      seen.add(key);
+      times.add({ key, sessionId: r.sessionId, project: typeof r.project === "string" && r.project ? r.project : null, at });
+    }
+  };
+  ingest(readRows(() => loadIndex(repoPath)));
+  const overlay = opts.overlayRoot === undefined ? aggregatedOverlayPath() : opts.overlayRoot;
+  if (overlay && resolve(overlay) !== resolve(repoPath)) {
+    const file = join(overlay, AGGREGATED_SESSION_INDEX_REL);
+    if (existsSync(file)) ingest(readRows(() => JSON.parse(readFileSync(file, "utf8"))));
+  }
+  return times;
+}
+
+/** The project an entry's evidence must come from; null for global/user scope. */
+export function entryProject(e: Pick<MemoryEntry, "project" | "scope"> | null | undefined): string | null {
+  if (!e) return null;
+  if (typeof e.project === "string" && e.project.length > 0) return e.project;
+  if (typeof e.scope === "string" && e.scope.startsWith("project:") && e.scope.length > "project:".length) {
+    return e.scope.slice("project:".length);
+  }
+  return null;
+}
+
+const cited = (e: Pick<MemoryEntry, "sourceSessions"> | null | undefined): string[] =>
+  e && Array.isArray(e.sourceSessions) ? e.sourceSessions.filter((s): s is string => typeof s === "string" && s.length > 0) : [];
 
 export interface Evidence {
-  /** Latest observation among the cited sessions the spool vouches for; null = unknown. */
+  /** Latest observation among the cited sessions that resolve; null = none resolves. */
   observedAt: number | null;
   /** Cited sessions that resolved. */
   sessions: string[];
-  /** Cited sessions that did not resolve (their time is unknown). */
+  /** Cited sessions that did not resolve (unknown time). */
   unverifiedSessions: string[];
+  /** Every cited session resolved, and there was at least one. */
+  complete: boolean;
 }
 
-export function evidenceOf(entry: Pick<MemoryEntry, "sourceSessions"> | null | undefined, times: SessionTimes): Evidence {
-  const cited = entry && Array.isArray(entry.sourceSessions) ? entry.sourceSessions : [];
+type EvidenceSource = Pick<MemoryEntry, "sourceSessions" | "project" | "scope">;
+
+export function evidenceOf(entry: EvidenceSource | null | undefined, times: SessionTimes): Evidence {
+  const project = entryProject(entry);
   let observedAt: number | null = null;
   const sessions: string[] = [];
   const unverifiedSessions: string[] = [];
-  for (const s of cited) {
-    const t = sessionObservedAt(s, times);
-    if (t === null) { unverifiedSessions.push(String(s)); continue; }
+  for (const s of cited(entry)) {
+    const row = times.resolve(s, project);
+    if (!row) { unverifiedSessions.push(s); continue; }
     sessions.push(s);
-    observedAt = observedAt === null ? t : Math.max(observedAt, t);
+    observedAt = observedAt === null ? row.at : Math.max(observedAt, row.at);
   }
-  return { observedAt, sessions, unverifiedSessions };
+  return { observedAt, sessions, unverifiedSessions, complete: sessions.length > 0 && unverifiedSessions.length === 0 };
 }
 
-/** The time signal ranking may use: the write time, but never later than the
- *  verified observation. A late import keeps the observation time of its
- *  evidence; an entry whose observation is unknown keeps its write time, as
- *  before. Null when neither is readable. */
+/** The time signal ranking may use: the write time, but never later than a
+ *  fully verified observation. A late import keeps the observation time of its
+ *  evidence; an entry without complete verified evidence keeps its write time. */
 export function rankingTime(entry: MemoryEntry, times: SessionTimes): number | null {
   const written = epochMs(entry.updatedAt);
-  const seen = evidenceOf(entry, times).observedAt;
-  if (seen === null) return written;
-  return written === null ? seen : Math.min(written, seen);
+  const ev = evidenceOf(entry, times);
+  if (!ev.complete || ev.observedAt === null) return written;
+  return written === null ? ev.observedAt : Math.min(written, ev.observedAt);
 }
 
 // ── Replacement order ──────────────────────────────────────────────────────
 
 /**
- * - `newer-or-equal`: both observation times verified; the replacement's is not older.
- * - `older`: both verified; the replacement was observed BEFORE the fact it replaces.
- * - `unverified-item`: the replaced fact has a verified observation time and the
- *   replacement has none — nothing shows it is not older.
- * - `unverified-target`: the replaced fact has no verified observation time, so
- *   no order can be shown either way.
+ * Order of a replacement that changes what a current fact says:
+ * - `newer`: the replacement adds evidence the fact does not cite, and the
+ *   latest of it was observed after every session the fact cites.
+ * - `not-newer`: its new evidence was observed no later than the fact's.
+ * - `no-new-evidence`: it cites nothing verifiable beyond the fact's own
+ *   receipts (shared receipts support the current value, not the change).
+ * - `unverified-target`: some evidence of the fact has no verified time, so
+ *   the order cannot be shown.
+ * Only `newer` may go live without review.
  */
-export type TimeOrder = "newer-or-equal" | "older" | "unverified-item" | "unverified-target";
+export type TimeOrder = "newer" | "not-newer" | "no-new-evidence" | "unverified-target";
 
 export interface EvidenceView {
   observedAt: string | null; // ISO instant, or null when unknown
@@ -146,13 +213,19 @@ export interface EvidenceView {
 export interface TimeOrderVerdict {
   itemId: string;
   targetId: string;
-  /** `supersede`: the item names the target in `supersedes`. `rewrite`: the item
-   *  rewrites the target's claim under the same id. */
+  /** `supersede`: the item names the target in `supersedes`. `rewrite`: the
+   *  item changes the target's claim under the same id. */
   kind: "supersede" | "rewrite";
+  /** A supersede that restates the current value under a new id (dedup) but
+   *  does not carry the fact's receipts: allowed only with newer evidence, so a
+   *  restatement never moves the fact's evidence time backwards. */
+  sameValue?: boolean;
   order: TimeOrder;
   /** True when the replacement may not go live without human review. */
   blocked: boolean;
+  /** The replacement's NEW evidence: cited sessions the target does not cite. */
   item: EvidenceView;
+  /** The current fact's evidence. */
   target: EvidenceView;
 }
 
@@ -164,19 +237,48 @@ function view(e: Evidence): EvidenceView {
   };
 }
 
-export function compareEvidence(item: Evidence, target: Evidence): TimeOrder {
-  if (target.observedAt === null) return "unverified-target";
-  if (item.observedAt === null) return "unverified-item";
-  return item.observedAt < target.observedAt ? "older" : "newer-or-equal";
+/** Sessions the replacement cites that the target does not already cite (by
+ *  string, or by resolving to the same session identity). */
+export function newEvidence(item: EvidenceSource, target: EvidenceSource, times: SessionTimes): Evidence {
+  const tProject = entryProject(target);
+  const iProject = entryProject(item);
+  const targetRaw = new Set(cited(target));
+  const targetKeys = new Set<string>();
+  for (const s of targetRaw) { const r = times.resolve(s, tProject); if (r) targetKeys.add(r.key); }
+  const fresh = cited(item).filter((s) => {
+    if (targetRaw.has(s)) return false;
+    const r = times.resolve(s, iProject);
+    return !(r && targetKeys.has(r.key));
+  });
+  return evidenceOf({ sourceSessions: fresh, project: item.project, scope: item.scope }, times);
 }
 
-export function isBlockedOrder(order: TimeOrder): boolean {
-  return order === "older" || order === "unverified-item";
+/** Does `item` cite every session `target` cites (by id or identity)? A target
+ *  that cites nothing has nothing to carry, so this is false for it. */
+export function carriesReceipts(item: EvidenceSource, target: EvidenceSource, times: SessionTimes): boolean {
+  const theirs = cited(target);
+  if (theirs.length === 0) return false;
+  const ours = new Set(cited(item));
+  const iProject = entryProject(item);
+  const ourKeys = new Set<string>();
+  for (const s of ours) { const r = times.resolve(s, iProject); if (r) ourKeys.add(r.key); }
+  const tProject = entryProject(target);
+  return theirs.every((s) => {
+    if (ours.has(s)) return true;
+    const r = times.resolve(s, tProject);
+    return !!r && ourKeys.has(r.key);
+  });
+}
+
+export function compareEvidence(fresh: Evidence, target: Evidence): TimeOrder {
+  if (!target.complete || target.observedAt === null) return "unverified-target";
+  if (fresh.observedAt === null) return "no-new-evidence";
+  return fresh.observedAt > target.observedAt ? "newer" : "not-newer";
 }
 
 /** A fact is current unless it is superseded or archived. An authored status
  *  outside the known set is written as `active`, so it counts as current. */
-function isCurrent(e: MemoryEntry): boolean {
+export function isCurrent(e: MemoryEntry): boolean {
   return e.status !== "superseded" && e.status !== "archived";
 }
 
@@ -185,10 +287,9 @@ const day = (v: unknown): string | null =>
   v === null || v === undefined || v === "" ? null : calendarDate(v) ?? String(v);
 const authoredStatus = (v: unknown): string => (v === "superseded" || v === "pinned" ? v : "active");
 
-/** Does writing `entry`/`body` over `prior` under the same id change what the
- *  fact says (text, validity or status)? Provenance, entities, importance,
- *  confidence and trust are not the claim. An unreadable prior body counts as a
- *  change. */
+/** Does `entry`/`body` say something different from `prior`/`priorBody` (text,
+ *  validity or status)? Provenance, entities, importance, confidence and trust
+ *  are not the claim. An unreadable prior body counts as a change. */
 export function claimChanged(prior: MemoryEntry, priorBody: string | null, entry: MemoryEntry, body: unknown): boolean {
   if (priorBody === null) return true;
   return text(prior.title) !== text(entry.title)
@@ -199,12 +300,24 @@ export function claimChanged(prior: MemoryEntry, priorBody: string | null, entry
     || authoredStatus(prior.status) !== authoredStatus(entry.status);
 }
 
-/** The body of a stored entry (frontmatter and the title heading stripped), or
- *  null when it cannot be read safely. */
-export function readStoredBody(repoPath: string, entry: MemoryEntry): string | null {
+/** A short, stable fingerprint of a fact as the reader sees it (claim, status,
+ *  validity, receipts, body), or "absent". Proposals record it so approval can
+ *  tell whether the target changed while the proposal waited. */
+export function factVersion(entry: MemoryEntry | null | undefined, body: string | null): string {
+  if (!entry) return "absent";
+  const canon = JSON.stringify([
+    entry.id, entry.type, entry.scope, entry.project ?? null, text(entry.title), text(entry.summary), String(entry.status),
+    day(entry.validFrom), day(entry.validTo), entry.supersedes ?? null, [...cited(entry)].sort(), body === null ? null : text(body),
+  ]);
+  return createHash("sha256").update(canon).digest("hex").slice(0, 12);
+}
+
+/** The body of a stored entry under `root` (frontmatter and title heading
+ *  stripped), or null when it cannot be read safely. */
+export function readStoredBody(root: string, entry: MemoryEntry): string | null {
   try {
-    const abs = join(repoPath, canonicalMemoryPath(entry));
-    assertNoSymlinkedComponent(repoPath, abs, "evidence-time");
+    const abs = join(root, canonicalMemoryPath(entry));
+    assertNoSymlinkedComponent(root, abs, "evidence-time");
     const md = readFileSync(abs, "utf8").replace(/\r\n/g, "\n");
     const fm = md.match(/^---\n[\s\S]*?\n---\n?/);
     if (!fm) return null;
@@ -214,57 +327,129 @@ export function readStoredBody(repoPath: string, entry: MemoryEntry): string | n
   }
 }
 
+/** The state a replacement is checked against. */
+export interface FactState {
+  /** The device's own index rows (what a same-id write merges its receipts with). */
+  local: Readonly<Record<string, MemoryEntry>>;
+  /** What readers see: the merged local + overlay view. */
+  view: Readonly<Record<string, MemoryEntry>>;
+  /** Which tree the view's copy of each id comes from (default: local when the
+   *  device has the id, else overlay). */
+  sources?: Readonly<Record<string, "local" | "overlay">>;
+  times: SessionTimes;
+  /** Stored body of the entry the view shows for `id`. */
+  readBody: (id: string, entry: MemoryEntry) => string | null;
+}
+
 export interface ReplacementItem { entry: MemoryEntry; body: string; }
 
+/** The entry as applyMemoryItems will persist it over `prior` (its local row):
+ *  receipts unioned, status coerced, an archived row kept archived. */
+export function effectiveEntry(entry: MemoryEntry, prior: MemoryEntry | undefined): MemoryEntry {
+  const e: MemoryEntry = { ...entry };
+  if (prior && prior.status === "archived") e.status = "archived";
+  else if (e.status !== "active" && e.status !== "superseded" && e.status !== "pinned") e.status = "active";
+  const uni = (next: unknown, prev: unknown): string[] =>
+    Array.from(new Set([...(Array.isArray(prev) ? prev : []), ...(Array.isArray(next) ? next : [])]));
+  e.sourceSessions = uni(e.sourceSessions, prior?.sourceSessions);
+  e.sourceFiles = uni(e.sourceFiles, prior?.sourceFiles);
+  e.sourceCommits = uni(e.sourceCommits, prior?.sourceCommits);
+  return e;
+}
+
 /**
- * Every replacement of a CURRENT fact in a batch, with its time order. A
- * replacement is an item that names a current entry in `supersedes`, or that
- * rewrites a current entry's claim under the same id. Batch-aware: an item may
- * replace one written earlier in the same batch. Malformed items are skipped
- * (the apply preflight rejects them).
+ * Every replacement of a current fact in a batch, with its time order. A
+ * replacement is an item that names a current fact in `supersedes`, or rewrites
+ * a current fact under the same id, AND says something different from it —
+ * creating new facts, same-value dedup and metadata-only updates are not
+ * replacements. Batch-aware in the same way applyMemoryItems is: each item is
+ * checked against the state the earlier items leave behind (receipts merged,
+ * superseded targets flipped), so one batch and the same items split over
+ * several calls reach the same decisions. Malformed items are skipped (the
+ * apply preflight rejects them).
  */
-export function checkTimeOrder(
-  items: readonly ReplacementItem[],
-  live: Readonly<Record<string, MemoryEntry>>,
-  times: SessionTimes,
-  readBody: (entry: MemoryEntry) => string | null,
-): Array<TimeOrderVerdict & { index: number }> {
-  const willExist: Record<string, MemoryEntry> = { ...live };
+export function checkTimeOrder(items: readonly ReplacementItem[], state: FactState): Array<TimeOrderVerdict & { index: number }> {
+  const local: Record<string, MemoryEntry> = { ...state.local };
+  const seen: Record<string, MemoryEntry> = { ...state.view };
+  const source: Record<string, "local" | "overlay"> = { ...(state.sources ?? {}) };
+  const sourceOf = (id: string) => source[id] ?? (state.local[id] ? "local" : "overlay");
   const batchBodies = new Map<string, string>();
+  const bodyOf = (id: string, e: MemoryEntry) => (batchBodies.has(id) ? batchBodies.get(id)! : state.readBody(id, e));
   const out: Array<TimeOrderVerdict & { index: number }> = [];
+
   items.forEach((it, index) => {
     const entry = it?.entry;
     if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || entry.id === "") return;
-    const itemEv = evidenceOf(entry, times);
-    const push = (targetId: string, kind: "supersede" | "rewrite", target: MemoryEntry) => {
-      const targetEv = evidenceOf(target, times);
-      const order = compareEvidence(itemEv, targetEv);
-      out.push({ index, itemId: entry.id, targetId, kind, order, blocked: isBlockedOrder(order), item: view(itemEv), target: view(targetEv) });
+    const body = typeof it.body === "string" ? it.body : "";
+    const verdict = (targetId: string, kind: "supersede" | "rewrite", target: MemoryEntry, sameValue: boolean) => {
+      const fresh = newEvidence(entry, target, state.times);
+      const targetEv = evidenceOf(target, state.times);
+      const order = compareEvidence(fresh, targetEv);
+      out.push({ index, itemId: entry.id, targetId, kind, ...(sameValue ? { sameValue } : {}), order, blocked: order !== "newer",
+        item: view(fresh), target: view(targetEv) });
     };
     const sup = supersedesId(entry);
-    if (sup && sup !== entry.id) {
-      const target = willExist[sup];
-      if (target && isCurrent(target)) push(sup, "supersede", target);
+    const supTarget = sup && sup !== entry.id ? seen[sup] : undefined;
+    if (sup && supTarget && isCurrent(supTarget)) {
+      // A supersede always retires the target. A different value needs newer
+      // evidence; the same value under a new id is a dedup, allowed when it
+      // carries the target's receipts (its evidence time cannot drop), and
+      // otherwise held to the same rule as a change.
+      if (claimChanged(supTarget, bodyOf(sup, supTarget), entry, body)) verdict(sup, "supersede", supTarget, false);
+      else if (!carriesReceipts(entry, supTarget, state.times)) verdict(sup, "supersede", supTarget, true);
     }
-    const prior = willExist[entry.id];
-    if (prior && isCurrent(prior)) {
-      const priorBody = batchBodies.has(entry.id) ? batchBodies.get(entry.id)! : readBody(prior);
-      if (claimChanged(prior, priorBody, entry, it.body)) push(entry.id, "rewrite", prior);
+    const prior = seen[entry.id];
+    if (prior && isCurrent(prior) && claimChanged(prior, bodyOf(entry.id, prior), entry, body)) verdict(entry.id, "rewrite", prior, false);
+
+    const eff = effectiveEntry(entry, local[entry.id]);
+    local[entry.id] = eff;
+    seen[entry.id] = eff;
+    source[entry.id] = "local";
+    batchBodies.set(entry.id, body);
+    // applyMemoryItems flips a LOCAL supersede target (an archived one stays
+    // archived); an overlay-only target is not touched by a local write.
+    if (sup && sup !== entry.id && local[sup] && local[sup]!.status !== "archived") {
+      const flipped: MemoryEntry = { ...local[sup]!, status: "superseded" };
+      local[sup] = flipped;
+      if (sourceOf(sup) === "local") seen[sup] = flipped;
     }
-    willExist[entry.id] = entry;
-    batchBodies.set(entry.id, typeof it.body === "string" ? it.body : "");
   });
   return out;
 }
 
 const when = (v: EvidenceView): string =>
-  v.observedAt ? `observed ${v.observedAt} (sessions: ${v.sessions.join(", ")})` : "with no verifiable observation time";
+  v.observedAt ? `observed ${v.observedAt} (sessions: ${v.sessions.join(", ")})` : "no verified observation time";
 
-/** One line naming a blocked replacement and both observation times. */
-export function describeBlocked(v: TimeOrderVerdict): string {
+const REASON: Record<TimeOrder, string> = {
+  "newer": "its new evidence is newer than the current fact",
+  "not-newer": "its new evidence is not newer than the current fact",
+  "no-new-evidence": "it cites no verified evidence beyond the current fact's own receipts",
+  "unverified-target": "the current fact's evidence time is not verified (no receipts, or receipts without a verified time), so the order cannot be shown",
+};
+
+/** One line naming a blocked replacement, why, and both observation times. */
+export function describeBlocked(v: TimeOrderVerdict & { index?: number }): string {
+  const at = typeof v.index === "number" ? `[item ${v.index}] ` : "";
   const what = v.kind === "supersede"
-    ? `"${v.itemId}" superseding "${v.targetId}"`
-    : `"${v.itemId}" rewriting its current claim in place`;
-  const why = v.order === "older" ? "is older than the fact it replaces" : "cannot be shown to be newer than the fact it replaces";
-  return `${what}: the replacement's evidence ${why} — replacement ${when(v.item)}; current fact ${when(v.target)}`;
+    ? `"${v.itemId}" superseding "${v.targetId}"${v.sameValue ? " with the same value" : ""}`
+    : `"${v.itemId}" changing its current value in place`;
+  const why = v.sameValue
+    ? `it neither carries the current fact's receipts nor cites newer evidence, so the fact's evidence time would move backwards (${REASON[v.order]})`
+    : REASON[v.order];
+  return `${at}${what}: ${why} — new evidence ${when(v.item)}; current fact ${when(v.target)}`;
+}
+
+/** The replacement state for a repo: its own index, the merged view readers
+ *  see, the session times of both, and a body reader for whichever tree the
+ *  view's copy of an id lives in. */
+export function loadFactState(repoPath: string, overlayRoot: string | null = aggregatedOverlayPath()): FactState {
+  const merged = resolveMemoryView(repoPath, overlayRoot);
+  const overlay = merged.roots.overlay;
+  return {
+    local: loadMemoryIndex(repoPath).entries,
+    view: merged.entries,
+    sources: merged.sources,
+    times: loadSessionTimes(repoPath, { overlayRoot }),
+    readBody: (id, e) => readStoredBody(merged.sources[id] === "overlay" && overlay ? overlay : repoPath, e),
+  };
 }
