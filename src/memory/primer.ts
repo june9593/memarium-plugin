@@ -35,6 +35,13 @@ function eligible(entries: MemoryEntry[], type: MemoryType, project: string, now
   // `YYYY-MM-DD` now and kept it in the primer). An unparseable validTo yields
   // null and is KEPT — it can't be proven past.
   const nowDate = calendarDate(now) ?? now;
+  // Each entry's capped time is computed once, not inside the comparator.
+  const signal = new Map<MemoryEntry, number>();
+  const signalOf = (e: MemoryEntry): number => {
+    let t = signal.get(e);
+    if (t === undefined) { t = (sessionTimes ? rankingTime(e, sessionTimes) : null) ?? -Infinity; signal.set(e, t); }
+    return t;
+  };
   return entries
     .filter((e) => e.status !== "superseded" && !isArchived(e) && e.type === type)
     .filter((e) => { const v = calendarDate(e.validTo); return v === null || v > nowDate; })
@@ -47,16 +54,8 @@ function eligible(entries: MemoryEntry[], type: MemoryType, project: string, now
     .sort((a, b) =>
       num(b.importance, 0) - num(a.importance, 0) ||
       num(b.confidence, 0.5) - num(a.confidence, 0.5) ||
-      (sessionTimes ? newerFirst(a, b, sessionTimes) : (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0)) ||
+      (sessionTimes ? Math.sign(signalOf(b) - signalOf(a)) || 0 : (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0)) ||
       a.title.localeCompare(b.title));
-}
-
-/** Recency tiebreak with spool times: updatedAt capped at the verified
- *  observation time (an unreadable time sorts last). */
-function newerFirst(a: MemoryEntry, b: MemoryEntry, times: SessionTimes): number {
-  const ta = rankingTime(a, times) ?? -Infinity;
-  const tb = rankingTime(b, times) ?? -Infinity;
-  return tb > ta ? 1 : tb < ta ? -1 : 0;
 }
 
 /** How an admitted entry is rendered: with its full body, with its summary, by

@@ -366,6 +366,24 @@ existing core/procedural/pinned memory, OR elevates an existing memory to
   `memory-write` with a gated item it errors "use memory-propose" — re-route it.
   **Never approve your own proposals.**
 
+- **Changes the evidence does not support are held for review.** A change to
+  what a current fact says (`supersedes`, or a rewrite under its id) goes live
+  only when it cites a session the fact does not already cite, observed after
+  every session the fact cites; the plugin reads those times from the session
+  index, not from `validFrom` or dates you write. An older session, only the
+  fact's own receipts, or a fact whose evidence time is unknown makes
+  `memory-write` refuse the WHOLE batch (nothing written) and list the held
+  items by index. Move exactly those items to the gated file with a `rationale`
+  saying which session showed the new value, and re-run `memory-write` with the
+  rest. Never add, drop or swap `sourceSessions` to get past this. Restating a
+  fact under a new id must keep its `sourceSessions`; otherwise skip it.
+- **One pending proposal per target.** If `memory-propose` refuses because a
+  different proposal for the same target is already pending, surface the
+  pending one (`memory-diff --id <target>`) instead of retrying; re-proposing
+  the identical change is a no-op. If `memory-approve` reports that the target
+  changed after queuing, show the current version from `memory-diff` and pass
+  `--confirm-target <version>` only when the user approves that version.
+
 **Surface proposals for review — required, but NON-BLOCKING.** After
 `memory-propose`, save the returned `targetKeys`, run `"$VBP" memory-diff --json`,
 and present them IN CHAT (don't echo raw CLI output — it collapses): a numbered
@@ -569,6 +587,9 @@ that's what avoids the concurrent-index-write races). For each project's
 "$VBP" qa-write       --input /tmp/memarium/<slug>/qa.json        # if any
 "$VBP" skip-write     --input /tmp/memarium/<slug>/skips.json     # if any
 ```
+
+If `memory-write` refuses held items (see P5), propose exactly the listed items
+and re-run `memory-write` with the rest before moving to the next project.
 
 Once EVERY project has been persisted, run archival ONCE for the whole sweep
 (the same automatic memory hygiene P8 runs in project mode — archival plans

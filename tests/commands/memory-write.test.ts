@@ -19,6 +19,15 @@ describe("memoryWriteCmd", () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); rmSync(fakeHome, { recursive: true, force: true }); });
 
+  // A replacement goes live only with verified newer evidence (0.22.11), so the
+  // supersede tests cite sessions the spool index times: OLD_S in January,
+  // NEW_S in June.
+  const OLD_S = "0f3c9a1e-1111-4c2d-9e8f-000000000001";
+  const NEW_S = "7b2d4e6f-2222-4a1b-8c9d-000000000002";
+  const writeSpool = () => writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({ version: 1, entries: Object.fromEntries(
+    [[OLD_S, "2026-01-01T10:00:00Z"], [NEW_S, "2026-06-09T10:00:00Z"]].map(([id, at]) =>
+      [`claude:${id}`, { tool: "claude", sessionId: id, project: "p", startedAt: at, endedAt: at }])) }));
+
   it("writes md + updates index.memory.json", async () => {
     const input = join(fakeHome, "mem.json");
     writeFileSync(input, JSON.stringify([{
@@ -48,12 +57,13 @@ describe("memoryWriteCmd", () => {
   });
 
   it("marks supersedes target as superseded", async () => {
+    writeSpool();
     const seed = join(fakeHome, "seed.json");
     writeFileSync(seed, JSON.stringify([{
       entry: { id: "semantic/p/old", type: "semantic", scope: "project:p", project: "p",
         title: "old fact", summary: "x", status: "active", confidence: 0.8, importance: 2,
         createdAt: "2026-01-01", updatedAt: "2026-01-01", validFrom: null, validTo: null,
-        sourceSessions: [], sourceCommits: [], sourceFiles: [], supersedes: null,
+        sourceSessions: [OLD_S], sourceCommits: [], sourceFiles: [], supersedes: null,
         entities: [], originDevice: null, accessCount: 0, lastAccess: null }, body: "old" },
     ]));
     const { memoryWriteCmd } = await import("../../src/commands/memory-write.js");
@@ -64,7 +74,7 @@ describe("memoryWriteCmd", () => {
       entry: { id: "semantic/p/new", type: "semantic", scope: "project:p", project: "p",
         title: "new fact", summary: "y", status: "active", confidence: 0.9, importance: 3,
         createdAt: "2026-06-09", updatedAt: "2026-06-09", validFrom: null, validTo: null,
-        sourceSessions: [], sourceCommits: [], sourceFiles: [], supersedes: "semantic/p/old",
+        sourceSessions: [NEW_S], sourceCommits: [], sourceFiles: [], supersedes: "semantic/p/old",
         entities: [], originDevice: null, accessCount: 0, lastAccess: null }, body: "new" },
     ]));
     await memoryWriteCmd({ inputPath: replace });
@@ -75,12 +85,13 @@ describe("memoryWriteCmd", () => {
   });
 
   it("persists superseded status to the target md frontmatter", async () => {
+    writeSpool();
     const seed = join(fakeHome, "seed2.json");
     writeFileSync(seed, JSON.stringify([{
       entry: { id: "semantic/p/stale", type: "semantic", scope: "project:p", project: "p",
         title: "stale fact", summary: "s", status: "active", confidence: 0.8, importance: 2,
         createdAt: "2026-01-01", updatedAt: "2026-01-01", validFrom: null, validTo: null,
-        sourceSessions: [], sourceCommits: [], sourceFiles: [], supersedes: null,
+        sourceSessions: [OLD_S], sourceCommits: [], sourceFiles: [], supersedes: null,
         entities: [], originDevice: null, accessCount: 0, lastAccess: null }, body: "stale" },
     ]));
     const { memoryWriteCmd } = await import("../../src/commands/memory-write.js");
@@ -96,7 +107,7 @@ describe("memoryWriteCmd", () => {
       entry: { id: "semantic/p/fresh", type: "semantic", scope: "project:p", project: "p",
         title: "fresh fact", summary: "f", status: "active", confidence: 0.9, importance: 3,
         createdAt: "2026-06-09", updatedAt: "2026-06-09", validFrom: null, validTo: null,
-        sourceSessions: [], sourceCommits: [], sourceFiles: [], supersedes: "semantic/p/stale",
+        sourceSessions: [NEW_S], sourceCommits: [], sourceFiles: [], supersedes: "semantic/p/stale",
         entities: [], originDevice: null, accessCount: 0, lastAccess: null }, body: "fresh" },
     ]));
     await memoryWriteCmd({ inputPath: replace2 });

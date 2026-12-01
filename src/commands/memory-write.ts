@@ -1,16 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
-import { applyMemoryItems, type MemoryApplyItem } from "../memory/apply.js";
+import { applyMemoryItems, assertNoMergedLeak, type MemoryApplyItem } from "../memory/apply.js";
 import { isGatedChange, targetKey } from "../memory/gate.js";
-import { checkTimeOrder, describeBlocked, loadSessionTimes, readStoredBody, type TimeOrderVerdict } from "../memory/evidence-time.js";
+import { checkTimeOrder, describeBlocked, loadFactState, type TimeOrderVerdict } from "../memory/evidence-time.js";
 import type { MemoryEntry } from "../memory/types.js";
 
 export interface MemoryWriteOptions { inputPath?: string; }
 export interface MemoryWriteReport {
   written: number; superseded: number; paths: string[];
-  /** Present when the batch replaced current facts: each replacement's
-   *  observation-time order (only non-blocking orders reach a write). */
+  /** Present when the batch replaced current facts: each replacement with the
+   *  observation times that let it go live. */
   timeOrder?: TimeOrderVerdict[];
 }
 
@@ -34,22 +34,28 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
     }
   }
 
-  // Observation-time order (fail closed, whole batch): a replacement of a
-  // current fact goes live only when its evidence is not older than the fact's.
-  // Both times come from the spool index of the cited sessions — never from
-  // validFrom, createdAt/updatedAt or a session-id string — so a late import of
-  // an old observation cannot replace a newer fact, while a newer observation or
-  // a user's correction made now (validFrom may reach back) still can. A fact
-  // without a verified observation time cannot be ordered and is replaced as
-  // before; the report names it.
-  const order = checkTimeOrder(items, idx.entries, loadSessionTimes(cfg.repoPath), (e) => readStoredBody(cfg.repoPath, e));
+  // A leak is reported before any other refusal (the apply sink checks again).
+  assertNoMergedLeak(idx.entries, items as MemoryApplyItem[], "memory-apply");
+
+  // Observation-time order (fail closed, whole batch). A change to what a
+  // current fact says — via `supersedes`, or under the same id — goes live only
+  // when it cites evidence the fact does not already cite, observed after all
+  // of the fact's evidence. Times come from the session indexes, never from
+  // validFrom, write dates or session-id strings; shared receipts support the
+  // current value, not the change; a fact whose evidence time is unknown keeps
+  // its value until a human reviews the change. Checked against what readers
+  // see (local + overlay) and the state earlier items in this batch leave, so
+  // one batch and the same items split over several calls agree.
+  const order = checkTimeOrder(items, loadFactState(cfg.repoPath));
   const blocked = order.filter((v) => v.blocked);
   if (blocked.length > 0) {
+    const listed = [...new Set(blocked.map((v) => v.index))].sort((a, b) => a - b).join(", ");
     throw new Error(
-      `memory-write: refusing ${blocked.length} replacement(s) whose evidence is not verifiably newer than the current fact ` +
-      `(observation time comes from the spool index of sourceSessions, not validFrom, write dates or session ids); ` +
-      `nothing was written — queue them for human review with memory-propose:\n` +
-      blocked.map((v) => `  - ${describeBlocked(v)}`).join("\n"),
+      `memory-write: refused the whole batch, nothing was written — ${blocked.length} change(s) to a current fact lack verified newer evidence ` +
+      `(item index ${listed}, 0-based):\n` +
+      blocked.map((v) => `  - ${describeBlocked(v)}`).join("\n") +
+      `\nWrite the other items with memory-write, and queue only the listed items with memory-propose for review. ` +
+      `Observation time comes from the session index of sourceSessions; do not change sourceSessions to get past this.`,
     );
   }
 

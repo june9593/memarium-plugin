@@ -1,47 +1,55 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { MemoryEntry } from "../../src/memory/types.js";
+import { renderMemoryMarkdown } from "../../src/memory/render.js";
+import { canonicalMemoryPath } from "../../src/memory/gate.js";
 
-// P2 (late, older observation) through the real write entry: memory-write /
+// Observation-time order through the real entry points: memory-write /
 // memory-propose / memory-approve / memory-diff / recall, each test in its own
-// HOME + MEMARIUM_DIR with a synthetic spool index. The session ids are neutral:
-// only the spool rows say when each session happened.
+// HOME + MEMARIUM_DIR with a synthetic session index (and, where named, a
+// synthetic cross-device overlay). Session ids are neutral: only the index
+// rows say when each session happened.
 const SLUG = "github.com-example-p2-late-fact";
 const S = {
-  OCT: "5b1e0c2a-0d4e-4a7e-9c0d-6f3a1b2c0001",
   AUG: "a73f9e10-5c2b-4b8d-8e1f-2d4c6b8a0002",
+  SEP: "0d9e8f7a-1111-4b2c-8d3e-000000000005",
+  OCT: "5b1e0c2a-0d4e-4a7e-9c0d-6f3a1b2c0001",
   NOV: "c41d2e7b-9a0f-4c3e-b2d1-7e5f3a9c0003",
   DEC: "e92b4f61-3d7a-4f0e-a5c8-1b6d9e2f0004",
 };
 const ENDED: Record<string, string> = {
-  [S.OCT]: "2026-10-01T09:00:00.000Z",
-  [S.AUG]: "2026-08-10T10:00:00.000Z",
-  [S.NOV]: "2026-11-15T09:00:00.000Z",
-  [S.DEC]: "2026-12-01T11:00:00.000Z",
+  [S.AUG]: "2026-08-10T10:00:00.000Z", [S.SEP]: "2026-09-06T09:00:00.000Z", [S.OCT]: "2026-10-01T09:00:00.000Z",
+  [S.NOV]: "2026-11-15T09:00:00.000Z", [S.DEC]: "2026-12-01T11:00:00.000Z",
 };
 
-const entry = (o: { slug: string; summary: string; at: string; sessions: string[]; type?: MemoryEntry["type"]; title?: string;
-  validFrom?: string | null; supersedes?: string | null; id?: string }): MemoryEntry => {
+const entry = (o: { slug: string; summary: string; at?: string; sessions: string[]; type?: MemoryEntry["type"]; title?: string;
+  validFrom?: string | null; supersedes?: string | null; id?: string; trust?: MemoryEntry["trust"] }): MemoryEntry => {
   const type = o.type ?? "semantic";
   return {
     id: o.id ?? `${type}/${SLUG}/${o.slug}`, type, scope: `project:${SLUG}`, project: SLUG,
     title: o.title ?? "staging 日志保留期", summary: o.summary, path: "", status: "active", confidence: 0.9, importance: 3,
-    createdAt: o.at, updatedAt: o.at, validFrom: o.validFrom ?? null, validTo: null, sourceSessions: o.sessions,
-    sourceCommits: [], sourceFiles: [], supersedes: o.supersedes ?? null, entities: ["staging", "log-retention"],
-    trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null, archivedAt: null, archivedReason: null,
+    createdAt: o.at ?? "2026-12-01T10:00:00Z", updatedAt: o.at ?? "2026-12-01T10:00:00Z", validFrom: o.validFrom ?? null, validTo: null,
+    sourceSessions: o.sessions, sourceCommits: [], sourceFiles: [], supersedes: o.supersedes ?? null, entities: ["staging", "log-retention"],
+    trust: o.trust ?? "trusted", originDevice: null, accessCount: 0, lastAccess: null, archivedAt: null, archivedReason: null,
   };
 };
-const OCT = entry({ slug: "staging-log-retention", summary: "staging 环境日志保留 3 天（2026-10-01 起生效）",
-  at: "2026-10-01T09:00:00Z", validFrom: "2026-10-01", sessions: [S.OCT] });
+const OCT = entry({ slug: "staging-log-retention", summary: "staging 环境日志保留 3 天", at: "2026-10-01T09:00:00Z", validFrom: "2026-10-01", sessions: [S.OCT] });
 const OCT_BODY = "staging 环境日志保留 3 天，2026-10-01 起生效。";
-const late = (o: Partial<Parameters<typeof entry>[0]> = {}) => entry({ slug: "staging-log-retention-2026-08",
-  summary: "staging 环境日志保留 7 天（八月会话中观察到，12 月才导入）", at: "2026-12-01T10:00:00Z", sessions: [S.AUG], ...o });
+const late = (o: Partial<Parameters<typeof entry>[0]> = {}) =>
+  entry({ slug: "staging-log-retention-2026-08", summary: "staging 环境日志保留 7 天", sessions: [S.AUG], ...o });
+const inPlace = (summary: string, sessions: string[]) => ({ ...OCT, summary, sourceSessions: sessions, updatedAt: "2026-12-01T10:00:00Z" });
 
 let root: string;
 let repo: string;
 let n = 0;
+const indexRow = (id: string, endedAt: string, project = SLUG, tool = "claude") => ({ sessionId: id, shortId: id.slice(0, 8), tool, project,
+  projectRaw: "/work/p2", startedAt: endedAt, endedAt, nameSlug: "s", displayName: "s", relativePath: `raw_sessions/${id}.md`,
+  sourcePath: `/x/${id}.jsonl`, sourceMtimeMs: 0, sourceSha256: "0" });
+const spool = (extra: Record<string, unknown> = {}) => writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({ version: 1,
+  entries: { ...Object.fromEntries(Object.entries(ENDED).map(([id, at]) => [`claude:${id}`, indexRow(id, at)])), ...extra } }));
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "vbp-p2-"));
   vi.stubEnv("HOME", join(root, "home"));
@@ -50,154 +58,260 @@ beforeEach(() => {
   mkdirSync(join(root, "home"), { recursive: true });
   repo = join(root, "mem", "session-repo");
   mkdirSync(join(repo, ".memarium"), { recursive: true });
-  const rows = Object.fromEntries(Object.entries(ENDED).map(([id, endedAt]) => [`claude:${id}`, {
-    sessionId: id, shortId: id.slice(0, 8), tool: "claude", project: SLUG, projectRaw: "/work/p2",
-    startedAt: new Date(Date.parse(endedAt) - 1800_000).toISOString(), endedAt, nameSlug: "s", displayName: "s",
-    relativePath: `raw_sessions/${id}.md`, sourcePath: `/x/${id}.jsonl`, sourceMtimeMs: 0, sourceSha256: "0",
-  }]));
-  writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({ version: 1, entries: rows }));
+  spool();
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
+type Item = { entry: MemoryEntry; body: string; rationale?: string };
 const input = (items: unknown) => { const p = join(root, `in-${n++}.json`); writeFileSync(p, JSON.stringify(items)); return p; };
-const write = async (...items: Array<{ entry: MemoryEntry; body: string }>) =>
-  (await import("../../src/commands/memory-write.js")).memoryWriteCmd({ inputPath: input(items) });
-const propose = async (...items: Array<{ entry: MemoryEntry; body: string; rationale?: string }>) =>
-  (await import("../../src/commands/memory-propose.js")).memoryProposeCmd({ inputPath: input(items) });
-const approve = async (id: string) => (await import("../../src/commands/memory-approve.js")).memoryApproveCmd({ id });
+const write = async (...items: Item[]) => (await import("../../src/commands/memory-write.js")).memoryWriteCmd({ inputPath: input(items) });
+const propose = async (...items: Item[]) => (await import("../../src/commands/memory-propose.js")).memoryProposeCmd({ inputPath: input(items) });
+const approve = async (id: string, confirmTarget?: string) =>
+  (await import("../../src/commands/memory-approve.js")).memoryApproveCmd({ id, confirmTarget });
+const reject = async (id: string) => (await import("../../src/commands/memory-reject.js")).memoryRejectCmd({ id });
 const proposals = async () => (await import("../../src/memory/proposal-store.js")).listProposals(repo);
-const live = (): Record<string, MemoryEntry> =>
-  JSON.parse(readFileSync(join(repo, ".memarium/index.memory.json"), "utf8")).entries;
-const md = (e: MemoryEntry) => join(repo, "memory", e.type, SLUG, `${e.id.split("/").pop()}.md`);
+const diffJson = async (): Promise<Array<Record<string, unknown>>> => {
+  const out: string[] = [];
+  const spy = vi.spyOn(console, "log").mockImplementation((s: unknown) => { out.push(String(s)); });
+  try { await (await import("../../src/commands/memory-diff.js")).memoryDiffCmd({ json: true }); } finally { spy.mockRestore(); }
+  return JSON.parse(out.join("\n"));
+};
+const live = (): Record<string, MemoryEntry> => JSON.parse(readFileSync(join(repo, ".memarium/index.memory.json"), "utf8")).entries;
+const md = (e: MemoryEntry) => join(repo, canonicalMemoryPath(e));
+const active = () => Object.fromEntries(Object.values(live()).filter((e) => e.status === "active").map((e) => [e.id, e.summary]));
 
-describe("memory-write: a late, older observation cannot replace a newer active fact", () => {
-  it.each([["2026-08-10"], [null]])("A1/A2 explicit supersedes (validFrom %s) is refused and nothing is written", async (validFrom) => {
+describe("memory-write: a late or unverified observation cannot change a current fact (①)", () => {
+  it.each([["2026-08-10"], [null]])("A1/A2: an August supersede (validFrom %s) is refused and nothing is written", async (validFrom) => {
     await write({ entry: OCT, body: OCT_BODY });
     const before = readFileSync(md(OCT), "utf8");
-    await expect(write({ entry: late({ validFrom, supersedes: OCT.id }), body: "八月会话里看到 staging 日志保留 7 天。" }))
-      .rejects.toThrow(/refusing 1 replacement[\s\S]*is older than the fact it replaces[\s\S]*observed 2026-08-10T10:00:00\.000Z[\s\S]*observed 2026-10-01T09:00:00\.000Z/);
-    expect(Object.keys(live())).toEqual([OCT.id]);
-    expect(live()[OCT.id].status).toBe("active");
+    await expect(write({ entry: late({ validFrom, supersedes: OCT.id }), body: "七天" })).rejects.toThrow(
+      /refused the whole batch, nothing was written[\s\S]*\[item 0\][\s\S]*not newer than the current fact[\s\S]*observed 2026-08-10T10:00:00\.000Z[\s\S]*observed 2026-10-01T09:00:00\.000Z/);
+    expect(active()).toEqual({ [OCT.id]: OCT.summary });
     expect(readFileSync(md(OCT), "utf8")).toBe(before);
     expect(existsSync(md(late()))).toBe(false);
   });
 
-  it("A1 rewriting the same fact id in place is refused too", async () => {
+  it("the shared October receipt does not lift the August observation, in place or via supersedes", async () => {
     await write({ entry: OCT, body: OCT_BODY });
-    const before = readFileSync(md(OCT), "utf8");
-    const inPlace = { ...late({ validFrom: "2026-08-10" }), id: OCT.id };
-    await expect(write({ entry: inPlace, body: "八月会话里看到 staging 日志保留 7 天。" })).rejects.toThrow(/rewriting its current claim in place/);
-    expect(live()[OCT.id].summary).toBe(OCT.summary);
-    expect(live()[OCT.id].sourceSessions).toEqual([S.OCT]);
-    expect(readFileSync(md(OCT), "utf8")).toBe(before);
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.OCT, S.AUG]), body: "七天" })).rejects.toThrow(/changing its current value in place/);
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.AUG]), body: "七天" })).rejects.toThrow(/not newer/);
+    await expect(write({ entry: late({ sessions: [S.OCT, S.AUG], supersedes: OCT.id }), body: "七天" })).rejects.toThrow(/not newer/);
+    expect(active()).toEqual({ [OCT.id]: OCT.summary });
+    expect(live()[OCT.id]!.sourceSessions).toEqual([S.OCT]);
   });
 
-  it("the write date and a date-shaped session id are not evidence", async () => {
+  it("write dates, date-shaped ids and no receipts are not evidence", async () => {
     await write({ entry: OCT, body: OCT_BODY });
-    for (const sessions of [[], ["sess-2026-12-31-user"]]) {
+    for (const sessions of [[], ["sess-2026-12-31-user"], [S.OCT]]) {
       await expect(write({ entry: late({ sessions, at: "2026-12-31T23:00:00Z", supersedes: OCT.id }), body: "x" }))
-        .rejects.toThrow(/cannot be shown to be newer[\s\S]*with no verifiable observation time/);
+        .rejects.toThrow(/no verified evidence beyond the current fact's own receipts/);
     }
-    expect(live()[OCT.id].status).toBe("active");
+    expect(active()).toEqual({ [OCT.id]: OCT.summary });
+  });
+
+  it("a session id another tool or project also uses does not borrow its later time", async () => {
+    spool({ [`codex:${S.AUG}`]: indexRow(S.AUG, ENDED[S.DEC]!, "other-project", "codex") });
+    await write({ entry: OCT, body: OCT_BODY });
+    await expect(write({ entry: late({ supersedes: OCT.id }), body: "七天" })).rejects.toThrow(/observed 2026-08-10/);
+  });
+
+  it("restating the value under a new id cannot age the fact (and a carried restatement stays protected)", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    const copy = (sessions: string[]) => entry({ slug: "staging-log-retention-copy", summary: OCT.summary, validFrom: OCT.validFrom, sessions, supersedes: OCT.id });
+    await expect(write({ entry: copy([S.AUG]), body: OCT_BODY })).rejects.toThrow(/with the same value[\s\S]*evidence time would move backwards/);
+    expect(active()).toEqual({ [OCT.id]: OCT.summary });
+    await write({ entry: copy([S.OCT, S.AUG]), body: OCT_BODY }); // carries October's receipt: a dedup
+    const moved = copy([]).id;
+    expect(active()).toEqual({ [moved]: OCT.summary });
+    await expect(write({ entry: { ...live()[moved]!, summary: "staging 环境日志保留 7 天", sourceSessions: [S.SEP] }, body: "七天" }))
+      .rejects.toThrow(/not newer/);
+    expect(active()).toEqual({ [moved]: OCT.summary });
   });
 });
 
 describe("memory-write: newer observations and corrections made now still go live", () => {
   it("B: a November observation supersedes the October fact", async () => {
     await write({ entry: OCT, body: OCT_BODY });
-    const nov = entry({ slug: "staging-log-retention-2026-11", summary: "staging 环境日志保留 5 天（2026-11-15 起生效）",
-      at: "2026-11-15T09:00:00Z", validFrom: "2026-11-15", sessions: [S.NOV], supersedes: OCT.id });
-    const report = await write({ entry: nov, body: "2026-11-15 起 staging 日志保留改为 5 天。" });
+    const nov = entry({ slug: "staging-log-retention-2026-11", summary: "staging 环境日志保留 5 天", validFrom: "2026-11-15", sessions: [S.NOV], supersedes: OCT.id });
+    const report = await write({ entry: nov, body: "5 天。" });
     expect(report.superseded).toBe(1);
-    expect(report.timeOrder).toEqual([expect.objectContaining({ itemId: nov.id, targetId: OCT.id, order: "newer-or-equal", blocked: false })]);
-    expect(live()[OCT.id].status).toBe("superseded");
-    expect(live()[nov.id].status).toBe("active");
-    // Schema unchanged for older clients: no new frontmatter keys on the written entry.
-    const fm = readFileSync(md(nov), "utf8").split("\n---")[0];
-    expect(fm).not.toMatch(/observ|evidence|timeOrder/);
+    expect(report.timeOrder).toEqual([expect.objectContaining({ itemId: nov.id, targetId: OCT.id, order: "newer", blocked: false })]);
+    expect(active()).toEqual({ [nov.id]: nov.summary });
+    expect(readFileSync(md(nov), "utf8").split("\n---")[0]).not.toMatch(/observ|evidence|timeOrder|targetVersion/); // no new memory fields
   });
 
-  it.each([["C1 same start", "2026-10-01"], ["C2 earlier start", "2026-08-01"]])(
-    "%s: the user's correction made now supersedes though its validity reaches back", async (_name, validFrom) => {
-      await write({ entry: OCT, body: OCT_BODY });
-      const fix = entry({ slug: "staging-log-retention-corrected", summary: `更正：自 ${validFrom} 起 staging 日志实际保留 4 天`,
-        at: "2026-12-01T11:00:00Z", validFrom, sessions: [S.DEC], supersedes: OCT.id });
-      const report = await write({ entry: fix, body: "用户 12 月明确更正十月记录。" });
-      expect(report.superseded).toBe(1);
-      expect(live()[OCT.id].status).toBe("superseded");
-      expect(live()[fix.id].validFrom).toBe(validFrom);
-    });
+  it.each([["C1", "2026-10-01"], ["C2", "2026-08-01"]])("%s: the user's correction made now applies though its validity reaches back", async (_n, validFrom) => {
+    await write({ entry: OCT, body: OCT_BODY });
+    const fix = entry({ slug: "staging-log-retention-corrected", summary: `更正：自 ${validFrom} 起保留 4 天`, validFrom, sessions: [S.DEC], supersedes: OCT.id });
+    await write({ entry: fix, body: "用户 12 月明确更正。" });
+    expect(active()).toEqual({ [fix.id]: fix.summary });
+  });
 
-  it("binding a late session as a receipt without changing the claim stays a plain write", async () => {
+  it("binding a later or earlier receipt to the same value stays a plain write", async () => {
     await write({ entry: OCT, body: OCT_BODY });
     const report = await write({ entry: { ...OCT, sourceSessions: [S.AUG], updatedAt: "2026-12-01T10:00:00Z" }, body: OCT_BODY });
     expect(report.timeOrder).toBeUndefined();
-    expect(live()[OCT.id].sourceSessions.sort()).toEqual([S.AUG, S.OCT].sort());
-    expect(live()[OCT.id].summary).toBe(OCT.summary);
-  });
-
-  it("a fact without a verified observation time cannot be ordered: replaced as before, and the report says so", async () => {
-    const bare = { ...OCT, sourceSessions: [] };
-    await write({ entry: bare, body: OCT_BODY });
-    const report = await write({ entry: late({ supersedes: OCT.id }), body: "八月会话里看到 staging 日志保留 7 天。" });
-    expect(report.timeOrder).toEqual([expect.objectContaining({ order: "unverified-target", blocked: false,
-      target: { observedAt: null, sessions: [], unverifiedSessions: [] } })]);
-    expect(live()[OCT.id].status).toBe("superseded");
+    expect(live()[OCT.id]!.sourceSessions.sort()).toEqual([S.AUG, S.OCT].sort());
+    expect(live()[OCT.id]!.summary).toBe(OCT.summary);
   });
 });
 
-describe("held-back replacements go to human review", () => {
-  it("memory-propose queues a refused replacement with both observation times; approval applies it", async () => {
-    await write({ entry: OCT, body: OCT_BODY });
-    const retro = late({ slug: "staging-log-retention-retro", sessions: [], supersedes: OCT.id });
-    await expect(write({ entry: retro, body: "x" })).rejects.toThrow(/memory-propose/);
-    const r = await propose({ entry: retro, body: "x", rationale: "user said so in this session" });
+describe("a fact whose evidence time is unknown keeps its value until reviewed", () => {
+  const RETRO = { ...OCT, sourceSessions: [] as string[] };
+
+  it("both an old observation and a December correction are held; creation and dedup are not", async () => {
+    await write({ entry: RETRO, body: OCT_BODY });
+    await expect(write({ entry: late({ supersedes: OCT.id }), body: "七天" })).rejects.toThrow(/order cannot be shown/);
+    const fix = entry({ slug: "staging-log-retention-corrected", summary: "更正：保留 4 天", sessions: [S.DEC], supersedes: OCT.id });
+    await expect(write({ entry: fix, body: "四天" })).rejects.toThrow(/order cannot be shown/);
+    await expect(write({ entry: { ...RETRO, summary: "staging 环境日志保留 4 天", sourceSessions: [S.DEC] }, body: "四天" })).rejects.toThrow(/order cannot be shown/);
+    expect(active()).toEqual({ [OCT.id]: OCT.summary });
+    // The correction goes to review, and the reviewer can apply it.
+    const r = await propose({ entry: fix, body: "四天", rationale: "user corrected it in December" });
     expect(r.targetKeys).toEqual([OCT.id]);
     const [p] = await proposals();
-    expect(p.evidence).toEqual([expect.objectContaining({ order: "unverified-item", blocked: true,
-      target: expect.objectContaining({ observedAt: ENDED[S.OCT], sessions: [S.OCT] }) })]);
-    expect(live()[OCT.id].status).toBe("active");
+    expect(p!.evidence).toEqual([expect.objectContaining({ order: "unverified-target", blocked: true })]);
     await approve(OCT.id);
-    expect(live()[OCT.id].status).toBe("superseded");
-    expect(live()[retro.id].status).toBe("active");
+    expect(live()[OCT.id]!.status).toBe("superseded");
+    expect(live()[fix.id]!.status).toBe("active");
+    // Not replacements, so not held: a new fact, and the same value of another
+    // receipt-less fact with a receipt bound to it.
+    await write({ entry: entry({ slug: "staging-log-format", summary: "staging 日志为 JSON 格式", sessions: [S.DEC] }), body: "JSON" });
+    const other = { ...RETRO, id: `semantic/${SLUG}/prod-log-retention`, summary: "prod 日志保留 30 天" };
+    await write({ entry: other, body: "30 天" });
+    await write({ entry: { ...other, sourceSessions: [S.DEC] }, body: "30 天" });
+    expect(live()[other.id]!.sourceSessions).toEqual([S.DEC]);
   });
+});
 
-  it("memory-propose still refuses an ordinary non-gated change", async () => {
+describe("one batch and the same items split over calls reach the same decision (②)", () => {
+  const meta = () => ({ ...OCT, sourceSessions: [] as string[], entities: ["staging", "log-retention", "ops"], updatedAt: "2026-12-01T10:00:00Z" });
+
+  it.each([["supersede", () => late({ supersedes: OCT.id })], ["in place", () => inPlace("staging 环境日志保留 7 天", [S.AUG])]])(
+    "metadata update + %s replacement: refused as one batch, with nothing written", async (_k, replacement) => {
+      await write({ entry: OCT, body: OCT_BODY });
+      await expect(write({ entry: meta(), body: OCT_BODY }, { entry: replacement(), body: "七天" })).rejects.toThrow(/item index 1, 0-based/);
+      expect(live()[OCT.id]!.entities).toEqual(OCT.entities); // the metadata item was not applied either
+      await write({ entry: meta(), body: OCT_BODY });       // split: the metadata update alone is fine
+      expect(live()[OCT.id]!.sourceSessions).toEqual([S.OCT]); // receipts merged back in
+      await expect(write({ entry: replacement(), body: "七天" })).rejects.toThrow(/not newer/);
+      expect(active()).toEqual({ [OCT.id]: OCT.summary });
+    });
+
+  it("the refusal names only the held item, which can then be proposed on its own", async () => {
     await write({ entry: OCT, body: OCT_BODY });
-    const nov = entry({ slug: "nov", summary: "5 天", at: "2026-11-15T09:00:00Z", sessions: [S.NOV], supersedes: OCT.id });
-    await expect(propose({ entry: nov, body: "5" })).rejects.toThrow(/use memory-write/);
+    const plain = { entry: entry({ slug: "staging-log-format", summary: "staging 日志为 JSON 格式", sessions: [S.DEC] }), body: "JSON" };
+    const held = { entry: late({ supersedes: OCT.id }), body: "七天" };
+    await expect(write(plain, held)).rejects.toThrow(/item index 1, 0-based\):\n  - \[item 1\]/);
+    await expect(propose(plain, held)).rejects.toThrow(/staging-log-format" is not a gated change/);
+    await write(plain);
+    await propose(held);
+    expect((await proposals()).map((p) => p.proposedEntryId)).toEqual([held.entry.id]);
+    expect(active()).toEqual({ [OCT.id]: OCT.summary, [plain.entry.id]: plain.entry.summary });
+  });
+});
+
+describe("one pending proposal per target, approved against the version that was reviewed (③)", () => {
+  const corrected = () => entry({ slug: "staging-log-retention-corrected", summary: "staging 环境日志保留 4 天", sessions: [], supersedes: OCT.id });
+  const aug = () => late({ supersedes: OCT.id });
+
+  it("two different proposals for one target in a batch are refused; nothing is queued", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    await expect(propose({ entry: corrected(), body: "4" }, { entry: aug(), body: "7" })).rejects.toThrow(/items 0 and 1 make different changes/);
     expect(await proposals()).toEqual([]);
   });
 
+  it("across calls the pending proposal is kept; the same change is not re-queued; any other difference is refused", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    await propose({ entry: corrected(), body: "4" });
+    const file = readdirSync(join(root, "mem", "local-proposals")).map((h) => join(root, "mem", "local-proposals", h, `${OCT.id.split("/").join("__")}.json`))[0]!;
+    const first = readFileSync(file, "utf8");
+    await expect(propose({ entry: aug(), body: "7" })).rejects.toThrow(/a different proposal for ".*staging-log-retention" is already pending/);
+    await expect(propose({ entry: { ...corrected(), trust: "untrusted" }, body: "4" })).rejects.toThrow(/already pending/);
+    await expect(propose({ entry: { ...corrected(), scope: "global", project: null }, body: "4" })).rejects.toThrow(/already pending/);
+    const again = await propose({ entry: { ...corrected(), createdAt: "2026-12-02", updatedAt: "2026-12-02" }, body: "4" });
+    expect(again).toMatchObject({ proposed: 0, alreadyPending: [OCT.id] });
+    expect(readFileSync(file, "utf8")).toBe(first);
+    expect((await diffJson()).map((v) => v.proposedEntryId)).toEqual([corrected().id]);
+  });
+
+  it("a target that changed while its proposal waited needs the current version confirmed; re-queuing does not refresh it", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    const old = { entry: inPlace("staging 环境日志保留 7 天", [S.AUG]), body: "七天" };
+    await propose(old);
+    await write({ entry: inPlace("staging 环境日志保留 4 天", [S.DEC]), body: "四天" }); // a newer correction lands
+    expect(await propose(old)).toMatchObject({ proposed: 0, alreadyPending: [OCT.id] });
+    const [v] = await diffJson();
+    expect(v).toMatchObject({ targetChanged: true, currentTarget: { summary: "staging 环境日志保留 4 天" } });
+    expect(v!.evidenceNow).toEqual([expect.objectContaining({ order: "not-newer", target: expect.objectContaining({ observedAt: ENDED[S.DEC] }) })]);
+    await expect(approve(OCT.id)).rejects.toThrow(/changed after this proposal was queued[\s\S]*--confirm-target/);
+    await expect(approve(OCT.id, "000000000000")).rejects.toThrow(/changed after/);
+    expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 4 天" });
+    await approve(OCT.id, v!.currentTargetVersion as string); // the reviewer confirms the version they saw
+    expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 7 天" });
+  });
+
+  it("rejecting and re-proposing against the current version approves normally", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    await propose({ entry: corrected(), body: "4" });
+    await write({ entry: { ...OCT, sourceSessions: [S.NOV], entities: ["ops"] }, body: OCT_BODY }); // same value, new receipt: target version changes
+    await expect(approve(OCT.id)).rejects.toThrow(/changed after/);
+    await reject(OCT.id);
+    await propose({ entry: corrected(), body: "4" });
+    await approve(OCT.id);
+    expect(active()).toEqual({ [corrected().id]: corrected().summary });
+  });
+
   it("G: a gated late observation is refused live and queued with the order shown to the reviewer", async () => {
-    const proc = entry({ type: "procedural", slug: "deploy-smoke-check", title: "部署前检查", summary: "部署 staging 前先跑 smoke-v2",
-      at: "2026-10-01T09:00:00Z", validFrom: "2026-10-01", sessions: [S.OCT] });
-    await propose({ entry: proc, body: "部署 staging 前先跑 smoke-v2。" });
+    const proc = entry({ type: "procedural", slug: "deploy-smoke-check", title: "部署前检查", summary: "部署 staging 前先跑 smoke-v2", sessions: [S.OCT] });
+    await propose({ entry: proc, body: "smoke-v2" });
     await approve(proc.id);
     const procLate = entry({ type: "procedural", slug: "deploy-smoke-check-2026-08", title: "部署前检查", summary: "部署 staging 前先跑 smoke-v1",
-      at: "2026-12-01T10:00:00Z", validFrom: "2026-08-10", sessions: [S.AUG], supersedes: proc.id });
+      validFrom: "2026-08-10", sessions: [S.AUG], supersedes: proc.id });
     await expect(write({ entry: procLate, body: "smoke-v1" })).rejects.toThrow(/gated change/);
     await propose({ entry: procLate, body: "smoke-v1" });
-    const [p] = await proposals();
-    expect(p.evidence).toEqual([expect.objectContaining({ order: "older", blocked: true,
-      item: expect.objectContaining({ observedAt: ENDED[S.AUG] }), target: expect.objectContaining({ observedAt: ENDED[S.OCT] }) })]);
     const out: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((s: unknown) => { out.push(String(s)); });
     try { await (await import("../../src/commands/memory-diff.js")).memoryDiffCmd({}); } finally { spy.mockRestore(); }
-    expect(out.join("\n")).toContain(`observed: replacement ${ENDED[S.AUG]} · current ${proc.id} ${ENDED[S.OCT]} → older (held for review)`);
-    expect(live()[proc.id].status).toBe("active");
+    expect(out.join("\n")).toContain(`observed: new evidence ${ENDED[S.AUG]} · current ${proc.id} ${ENDED[S.OCT]} → not-newer (held for review)`);
+    expect(live()[proc.id]!.status).toBe("active");
   });
 });
 
-describe("recall: an independent late import does not outrank the newer fact (A3)", () => {
-  it("ranks the November fact above the August observation imported in December", async () => {
+describe("the merged view: a fact from a sibling device", () => {
+  const overlayRoot = () => join(root, "mem", "aggregated");
+  function overlay(entries: Array<[MemoryEntry, string]>, sessions: Record<string, string>) {
+    const o = overlayRoot();
+    mkdirSync(join(o, ".memarium"), { recursive: true });
+    const rows: Record<string, MemoryEntry> = {};
+    for (const [e, body] of entries) {
+      const path = canonicalMemoryPath(e);
+      rows[e.id] = { ...e, path };
+      mkdirSync(dirname(join(o, path)), { recursive: true });
+      writeFileSync(join(o, path), renderMemoryMarkdown({ ...e, path }, body));
+    }
+    writeFileSync(join(o, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries: rows }));
+    writeFileSync(join(o, ".memarium/index.aggregated.json"), JSON.stringify({ version: 1, entries: Object.fromEntries(
+      Object.entries(sessions).map(([id, at]) => [`codex:${id}`, { ...indexRow(id, at, SLUG, "codex"), originDevice: "laptop" }])) }));
+  }
+  const LAPTOP = "f1e2d3c4-5b6a-4789-8a9b-000000000006";
+
+  it("a local late write cannot replace the fact readers see from the overlay; newer evidence can", async () => {
+    overlay([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], { [LAPTOP]: ENDED[S.OCT]! });
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.AUG]), body: "七天" })).rejects.toThrow(/not newer/);
+    await write({ entry: inPlace("staging 环境日志保留 4 天", [S.DEC]), body: "四天" });
+    expect(live()[OCT.id]!.summary).toBe("staging 环境日志保留 4 天");
+  });
+
+  it("recall ranks with the overlay's session times too (A3)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T12:00:00Z"));
-    const nov = entry({ slug: "staging-log-retention", summary: "staging 环境日志保留 5 天", at: "2026-11-20", sessions: [S.NOV] });
-    await write({ entry: nov, body: "保留 5 天。" }, { entry: late(), body: "八月会话里看到 staging 日志保留 7 天。" });
+    const fact = entry({ slug: "staging-log-retention", summary: "staging 环境日志保留 5 天", at: "2026-11-20", sessions: [LAPTOP] });
+    overlay([[fact, "保留 5 天。"]], { [LAPTOP]: "2026-11-20T09:00:00.000Z" });
+    await write({ entry: late(), body: "八月会话里看到 staging 日志保留 7 天。" });
     const { buildRecallPayload } = await import("../../src/commands/recall.js");
     const hits = buildRecallPayload({ project: SLUG, q: "staging 日志保留期" }).entries;
-    expect(hits.map((h) => h.id).slice(0, 2)).toEqual([nov.id, late().id]);
-    expect(hits[0].score).toBeGreaterThan(hits[1].score);
+    expect(hits.map((h) => h.id).slice(0, 2)).toEqual([fact.id, late().id]);
+    expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
   });
 });

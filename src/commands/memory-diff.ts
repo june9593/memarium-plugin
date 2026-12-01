@@ -2,7 +2,7 @@ import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
 import { listProposals, readProposal, type MemoryProposal } from "../memory/proposal-store.js";
 import type { MemoryEntry } from "../memory/types.js";
-import type { TimeOrderVerdict } from "../memory/evidence-time.js";
+import { checkTimeOrder, factVersion, loadFactState, type FactState, type TimeOrderVerdict } from "../memory/evidence-time.js";
 
 export interface MemoryDiffOptions { id?: string; json?: boolean; }
 
@@ -35,6 +35,15 @@ interface DiffView {
   newBody: string;
   /** Observation-time order recorded by memory-propose ([] when none). */
   evidence: TimeOrderVerdict[];
+  /** The same order recomputed against the target as it is now. */
+  evidenceNow: TimeOrderVerdict[];
+  /** Target version recorded at queue time (null for proposals queued before 0.22.11). */
+  targetVersion: string | null;
+  /** The target's version now; pass it to memory-approve --confirm-target when it changed. */
+  currentTargetVersion: string;
+  targetChanged: boolean;
+  /** The target as readers see it now (null when absent). */
+  currentTarget: { summary: string; status: string } | null;
   display: DiffDisplay;
 }
 
@@ -52,7 +61,7 @@ function bodyPreview(body: string): string {
   return first3.length <= 240 ? first3 : first3.slice(0, 240);
 }
 
-function buildView(p: MemoryProposal, live: MemoryEntry | undefined): DiffView {
+function buildView(p: MemoryProposal, live: MemoryEntry | undefined, state: FactState): DiffView {
   const proposed = p.proposal.entry;
   const changes: FieldChange[] = [];
   for (const f of FIELDS) {
@@ -84,15 +93,37 @@ function buildView(p: MemoryProposal, live: MemoryEntry | undefined): DiffView {
     rationale: p.rationale, sourceSession: p.sourceSession,
     fieldChanges: changes, oldBody: live ? `(current: ${live.path})` : null, newBody: body,
     evidence: Array.isArray(p.evidence) ? p.evidence : [],
+    ...now(p, state),
     display,
   };
 }
 
-/** One line per replacement: when each side's evidence was observed. */
+/** The target as it is now, and the proposal's time order against it. */
+function now(p: MemoryProposal, state: FactState): Pick<DiffView, "evidenceNow" | "targetVersion" | "currentTargetVersion" | "targetChanged" | "currentTarget"> {
+  const current = state.view[p.targetKey];
+  const currentTargetVersion = factVersion(current, current ? state.readBody(p.targetKey, current) : null);
+  const targetVersion = typeof p.targetVersion === "string" ? p.targetVersion : null;
+  let evidenceNow: TimeOrderVerdict[] = [];
+  try { evidenceNow = checkTimeOrder([p.proposal], state).map(({ index: _index, ...v }) => v); } catch { evidenceNow = []; }
+  return {
+    evidenceNow, targetVersion, currentTargetVersion,
+    targetChanged: targetVersion !== null && targetVersion !== currentTargetVersion,
+    currentTarget: current ? { summary: String(current.summary ?? ""), status: String(current.status) } : null,
+  };
+}
+
+/** When each side's evidence was observed, against the target as it is NOW,
+ *  and a warning when the target changed after the proposal was queued. */
 function evidenceLines(v: DiffView, indent: string): string[] {
   const at = (x: { observedAt?: unknown } | undefined) => (x && typeof x.observedAt === "string" ? x.observedAt : "unverified");
-  return v.evidence.map((e) =>
-    `${indent}observed: replacement ${at(e.item)} · current ${e.targetId} ${at(e.target)} → ${e.order}${e.blocked ? " (held for review)" : ""}`);
+  const lines = v.evidenceNow.map((e) =>
+    `${indent}observed: new evidence ${at(e.item)} · current ${e.targetId} ${at(e.target)} → ${e.order}${e.blocked ? " (held for review)" : ""}`);
+  if (v.targetChanged) {
+    const cur = v.currentTarget ? `"${v.currentTarget.summary}" [${v.currentTarget.status}]` : "no longer present";
+    lines.push(`${indent}TARGET CHANGED since queued: now ${cur} (version ${v.currentTargetVersion}); ` +
+      `approving needs --confirm-target ${v.currentTargetVersion}`);
+  }
+  return lines;
 }
 
 function typeLabel(d: DiffDisplay): string {
@@ -148,6 +179,7 @@ export async function memoryDiffCmd(opts: MemoryDiffOptions): Promise<void> {
   try {
     const cfg = readPluginConfig();
     const idx = loadMemoryIndex(cfg.repoPath);
+    const state = loadFactState(cfg.repoPath);
     let proposals: MemoryProposal[];
     if (opts.id) {
       const one = readProposal(cfg.repoPath, opts.id);
@@ -155,7 +187,7 @@ export async function memoryDiffCmd(opts: MemoryDiffOptions): Promise<void> {
     } else {
       proposals = listProposals(cfg.repoPath);
     }
-    const views = proposals.map((p) => buildView(p, idx.entries[p.targetKey]));
+    const views = proposals.map((p) => buildView(p, idx.entries[p.targetKey], state));
     if (opts.json) { console.log(JSON.stringify(views, null, 2)); return; }
     if (opts.id) { console.log(views.length ? renderDetail(views[0]) : "No pending memory proposals."); return; }
     console.log(renderList(views));
