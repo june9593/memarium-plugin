@@ -27,8 +27,11 @@
   `memory-write`, `memory-propose` and `memory-approve` refuse it and name the
   same-id path. Gated facts from another device stay gated.
 - Observation time is computed by the plugin from the session indexes: the
-  device's spool index and, when present, the cross-device index on main (the
-  later time wins when both carry a session). A cited session counts only when
+  device's spool index and, when present, the cross-device index on main.
+  When both carry a session, a current fact's evidence reaches as far as the
+  later copy, while a change counts only this device's own copy (another
+  device's continuation of that session cannot prove what was seen here). A
+  cited session counts only when
   exactly one session identity (tool + id) of the entry's project matches it —
   a row without a valid time still counts as an identity — and the project is
   the one the entry is persisted with (derived from its id when omitted).

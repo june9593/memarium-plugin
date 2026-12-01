@@ -15155,6 +15155,9 @@ import { join as join16, resolve as resolve3 } from "node:path";
 function plausible(t2, nowMs) {
   return t2 !== null && t2 >= MIN_PLAUSIBLE_MS && t2 <= nowMs + FUTURE_SLACK_MS ? t2 : null;
 }
+function candidateAt(row) {
+  return row.local !== void 0 ? row.local : row.remote ?? null;
+}
 function readRows(read) {
   try {
     const parsed = read();
@@ -15167,7 +15170,7 @@ function readRows(read) {
 function loadSessionTimes(repoPath, opts = {}) {
   const nowMs = opts.nowMs ?? Date.now();
   const times = new SessionTimes();
-  const ingest = (rows) => {
+  const ingest = (rows, origin) => {
     for (const [key, row] of Object.entries(rows)) {
       if (!row || typeof row !== "object") continue;
       const r2 = row;
@@ -15179,14 +15182,14 @@ function loadSessionTimes(repoPath, opts = {}) {
         shortId: typeof r2.shortId === "string" && r2.shortId.length > 0 ? r2.shortId : null,
         project: typeof r2.project === "string" && r2.project ? r2.project : null,
         at: plausible(epochMs(r2.endedAt), nowMs) ?? plausible(epochMs(r2.startedAt), nowMs)
-      });
+      }, origin);
     }
   };
-  ingest(readRows(() => loadIndex(repoPath)));
+  ingest(readRows(() => loadIndex(repoPath)), "local");
   const overlay = opts.overlayRoot === void 0 ? aggregatedOverlayPath() : opts.overlayRoot;
   if (overlay && resolve3(overlay) !== resolve3(repoPath)) {
     const file = join16(overlay, AGGREGATED_SESSION_INDEX_REL);
-    if (existsSync12(file)) ingest(readRows(() => JSON.parse(readFileSync10(file, "utf8"))));
+    if (existsSync12(file)) ingest(readRows(() => JSON.parse(readFileSync10(file, "utf8"))), "aggregated");
   }
   return times;
 }
@@ -15200,19 +15203,20 @@ function entryProject(e) {
   const scope = effectiveScope({ id: e.id ?? "", project: e.project ?? null, scope: e.scope });
   return scope.startsWith("project:") && scope.length > "project:".length ? scope.slice("project:".length) : null;
 }
-function evidenceOf(entry, times) {
+function evidenceOf(entry, times, use = "fact") {
   const project = entryProject(entry);
   let observedAt = null;
   const sessions = [];
   const unverifiedSessions = [];
   for (const s of cited(entry)) {
     const row = times.resolve(s, project);
-    if (!row || row.at === null) {
+    const at = row ? use === "candidate" ? candidateAt(row) : row.at : null;
+    if (at === null) {
       unverifiedSessions.push(s);
       continue;
     }
     sessions.push(s);
-    observedAt = observedAt === null ? row.at : Math.max(observedAt, row.at);
+    observedAt = observedAt === null ? at : Math.max(observedAt, at);
   }
   return { observedAt, sessions, unverifiedSessions, complete: sessions.length > 0 && unverifiedSessions.length === 0 };
 }
@@ -15243,7 +15247,7 @@ function newEvidence(item, target, times) {
     const r2 = times.resolve(s, iProject);
     return !(r2 && targetKeys.has(r2.key));
   });
-  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times);
+  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times, "candidate");
 }
 function carriesReceipts(item, target, times) {
   const theirs = cited(target);
@@ -15448,10 +15452,12 @@ var init_evidence_time = __esm({
       memo = /* @__PURE__ */ new Map();
       /** Lookups that had to scan every session (exposed for tests). */
       scans = 0;
-      add(row) {
+      add(row, origin = "local") {
         this.memo.clear();
         const had = this.byKey.get(row.key);
         if (had) {
+          if (origin === "local") had.local = row.at;
+          else had.remote = row.at;
           if (row.at !== null && (had.at === null || row.at > had.at)) had.at = row.at;
           if (had.project === null && row.project !== null) had.project = row.project;
           if (had.shortId === null && row.shortId !== null) {
@@ -15460,7 +15466,7 @@ var init_evidence_time = __esm({
           }
           return;
         }
-        const r2 = { ...row };
+        const r2 = { ...row, ...origin === "local" ? { local: row.at } : { remote: row.at } };
         this.byKey.set(r2.key, r2);
         push(this.byId, r2.sessionId, r2);
         if (r2.shortId) push(this.byShort, r2.shortId, r2);

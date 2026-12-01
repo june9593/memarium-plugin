@@ -417,6 +417,16 @@ describe("REVIEW-3922: cross-device facts, multi-row review, dedup and session i
     await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.SEP]), body: "七天" })).rejects.toThrow(/not newer/);
   });
 
+  it("source identity: a change cannot borrow another device's later continuation of the session it cites", async () => {
+    spool({ [`claude:${S.SEP}`]: indexRow(S.SEP, ENDED[S.AUG]!) });          // this device saw the session until August
+    overlayWith([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], {
+      ...laptopRow(LAPTOP, ENDED[S.OCT]!), [`claude:${S.SEP}`]: { ...indexRow(S.SEP, ENDED[S.NOV]!), originDevice: "laptop" } });
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.SEP]), body: "七天" })).rejects.toThrow(/not newer[\s\S]*observed 2026-08-10/);
+    expect(await recallSummaries()).toEqual([[OCT.id, OCT.summary]]);
+    await write({ entry: inPlace("staging 环境日志保留 4 天", [S.DEC]), body: "四天" }); // a local observation after October still works
+    expect(await recallSummaries()).toEqual([[OCT.id, "staging 环境日志保留 4 天"]]);
+  });
+
   it("source identity: a bare id two tools share in this project counts as ambiguous even with one invalid time", async () => {
     spool({ [`codex:${S.DEC}`]: { ...indexRow(S.DEC, ENDED[S.DEC]!, SLUG, "codex"), endedAt: "garbage", startedAt: "garbage" } });
     await write({ entry: OCT, body: OCT_BODY });

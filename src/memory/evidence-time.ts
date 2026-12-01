@@ -46,7 +46,20 @@ export interface SessionRow {
   sessionId: string;
   shortId: string | null;   // the short id the index recorded (a Codex one is a tail, not a prefix)
   project: string | null;
-  at: number | null;        // observation instant (epoch ms): endedAt, else startedAt; null = no valid time
+  /** Latest valid time across the copies (the device's and the aggregated
+   *  one): how far the session is known to reach. Bounds a fact's evidence. */
+  at: number | null;
+  /** The device's own copy's time (null: invalid; undefined: no own copy). */
+  local?: number | null;
+  /** The aggregated copy's time (null: invalid; undefined: no such copy). */
+  remote?: number | null;
+}
+
+/** The time a session can prove for a NEW observation: what this device itself
+ *  recorded of it when it has a copy (a continuation recorded only elsewhere
+ *  proves nothing about what was seen here), else the aggregated copy's. */
+export function candidateAt(row: SessionRow): number | null {
+  return row.local !== undefined ? row.local : row.remote ?? null;
 }
 
 const push = (m: Map<string, SessionRow[]>, k: string, r: SessionRow) => {
@@ -68,16 +81,17 @@ export class SessionTimes {
   /** Lookups that had to scan every session (exposed for tests). */
   scans = 0;
 
-  add(row: SessionRow): void {
+  add(row: SessionRow, origin: "local" | "aggregated" = "local"): void {
     this.memo.clear();
     const had = this.byKey.get(row.key);
     if (had) {
+      if (origin === "local") had.local = row.at; else had.remote = row.at;
       if (row.at !== null && (had.at === null || row.at > had.at)) had.at = row.at;
       if (had.project === null && row.project !== null) had.project = row.project;
       if (had.shortId === null && row.shortId !== null) { had.shortId = row.shortId; push(this.byShort, row.shortId, had); }
       return;
     }
-    const r: SessionRow = { ...row };
+    const r: SessionRow = { ...row, ...(origin === "local" ? { local: row.at } : { remote: row.at }) };
     this.byKey.set(r.key, r);
     push(this.byId, r.sessionId, r);
     if (r.shortId) push(this.byShort, r.shortId, r);
@@ -140,7 +154,7 @@ export function loadSessionTimes(
 ): SessionTimes {
   const nowMs = opts.nowMs ?? Date.now();
   const times = new SessionTimes();
-  const ingest = (rows: Record<string, unknown>) => {
+  const ingest = (rows: Record<string, unknown>, origin: "local" | "aggregated") => {
     for (const [key, row] of Object.entries(rows)) {
       if (!row || typeof row !== "object") continue;
       const r = row as { tool?: unknown; sessionId?: unknown; shortId?: unknown; project?: unknown; startedAt?: unknown; endedAt?: unknown };
@@ -151,14 +165,14 @@ export function loadSessionTimes(
         shortId: typeof r.shortId === "string" && r.shortId.length > 0 ? r.shortId : null,
         project: typeof r.project === "string" && r.project ? r.project : null,
         at: plausible(epochMs(r.endedAt), nowMs) ?? plausible(epochMs(r.startedAt), nowMs),
-      });
+      }, origin);
     }
   };
-  ingest(readRows(() => loadIndex(repoPath)));
+  ingest(readRows(() => loadIndex(repoPath)), "local");
   const overlay = opts.overlayRoot === undefined ? aggregatedOverlayPath() : opts.overlayRoot;
   if (overlay && resolve(overlay) !== resolve(repoPath)) {
     const file = join(overlay, AGGREGATED_SESSION_INDEX_REL);
-    if (existsSync(file)) ingest(readRows(() => JSON.parse(readFileSync(file, "utf8"))));
+    if (existsSync(file)) ingest(readRows(() => JSON.parse(readFileSync(file, "utf8"))), "aggregated");
   }
   return times;
 }
@@ -197,16 +211,20 @@ export interface Evidence {
 
 type EvidenceSource = Pick<MemoryEntry, "sourceSessions" | "project" | "scope"> & { id?: string };
 
-export function evidenceOf(entry: EvidenceSource | null | undefined, times: SessionTimes): Evidence {
+/** `use: "fact"` (default) bounds an existing fact's evidence by how far each
+ *  session is known to reach; `use: "candidate"` counts only what can prove a
+ *  new observation (see candidateAt). */
+export function evidenceOf(entry: EvidenceSource | null | undefined, times: SessionTimes, use: "fact" | "candidate" = "fact"): Evidence {
   const project = entryProject(entry);
   let observedAt: number | null = null;
   const sessions: string[] = [];
   const unverifiedSessions: string[] = [];
   for (const s of cited(entry)) {
     const row = times.resolve(s, project);
-    if (!row || row.at === null) { unverifiedSessions.push(s); continue; }
+    const at = row ? (use === "candidate" ? candidateAt(row) : row.at) : null;
+    if (at === null) { unverifiedSessions.push(s); continue; }
     sessions.push(s);
-    observedAt = observedAt === null ? row.at : Math.max(observedAt, row.at);
+    observedAt = observedAt === null ? at : Math.max(observedAt, at);
   }
   return { observedAt, sessions, unverifiedSessions, complete: sessions.length > 0 && unverifiedSessions.length === 0 };
 }
@@ -282,7 +300,7 @@ export function newEvidence(item: EvidenceSource, target: EvidenceSource, times:
     const r = times.resolve(s, iProject);
     return !(r && targetKeys.has(r.key));
   });
-  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times);
+  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times, "candidate");
 }
 
 /** Does `item` cite every session `target` cites (by id or identity)? A target

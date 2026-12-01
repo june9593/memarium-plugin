@@ -338,3 +338,31 @@ describe("REVIEW-3922: restatements, cross-device supersedes and review versions
     expect(combinedVersion(rowVersions(state([a, b]), proposal))).toBe(before);
   });
 });
+
+describe("copies of one session: a fact's bound vs. a candidate's proof", () => {
+  it("a candidate proves only what this device recorded of a session; a fact is bounded by the latest copy", () => {
+    const { repo, overlay } = repoWith(
+      { [`claude:${NOV}`]: row(NOV, AT[AUG]!) },                                         // this device saw the session until August
+      { [`claude:${NOV}`]: { ...row(NOV, AT[DEC]!), originDevice: "laptop" }, [`claude:${OCT}`]: { ...row(OCT, AT[OCT]!), originDevice: "laptop" } },
+    );
+    const t = loadSessionTimes(repo, { nowMs: NOW, overlayRoot: overlay });
+    const fact = entry("semantic/p/retention", { sourceSessions: [OCT] });
+    const s = state([], t, [fact]);
+    const change = { ...fact, summary: "保留 7 天", sourceSessions: [NOV] };
+    expect(checkTimeOrder([{ entry: change, body: "七天" }], s)[0])
+      .toMatchObject({ order: "not-newer", blocked: true, item: { observedAt: AT[AUG] } });  // not the December continuation
+    // The same session as the fact's own receipt is bounded by its latest copy.
+    expect(evidenceOf({ ...fact, sourceSessions: [NOV] }, t).observedAt).toBe(Date.parse(AT[DEC]!));
+  });
+
+  it("a later local observation still proves the change; an invalid local copy proves nothing", () => {
+    const fact = entry("semantic/p/retention", { sourceSessions: [OCT] });
+    const change = { ...fact, summary: "保留 7 天", sourceSessions: [NOV] };
+    const ok = repoWith({ [`claude:${NOV}`]: row(NOV, AT[DEC]!) }, { [`claude:${OCT}`]: row(OCT, AT[OCT]!) });
+    expect(checkTimeOrder([{ entry: change, body: "七天" }], state([], loadSessionTimes(ok.repo, { nowMs: NOW, overlayRoot: ok.overlay }), [fact]))[0])
+      .toMatchObject({ order: "newer", blocked: false });
+    const bad = repoWith({ [`claude:${NOV}`]: row(NOV, "garbage") }, { [`claude:${NOV}`]: row(NOV, AT[DEC]!), [`claude:${OCT}`]: row(OCT, AT[OCT]!) });
+    expect(checkTimeOrder([{ entry: change, body: "七天" }], state([], loadSessionTimes(bad.repo, { nowMs: NOW, overlayRoot: bad.overlay }), [fact]))[0])
+      .toMatchObject({ order: "no-new-evidence", blocked: true });
+  });
+});
