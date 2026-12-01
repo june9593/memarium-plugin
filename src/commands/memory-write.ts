@@ -3,7 +3,9 @@ import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
 import { applyMemoryItems, assertNoMergedLeak, type MemoryApplyItem } from "../memory/apply.js";
 import { isGatedChange, targetKey } from "../memory/gate.js";
-import { checkTimeOrder, describeBlocked, loadFactState, type TimeOrderVerdict } from "../memory/evidence-time.js";
+import {
+  checkOverlaySupersedes, checkTimeOrder, describeBlocked, describeOverlaySupersede, loadFactState, type TimeOrderVerdict,
+} from "../memory/evidence-time.js";
 import type { MemoryEntry } from "../memory/types.js";
 
 export interface MemoryWriteOptions { inputPath?: string; }
@@ -23,11 +25,15 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
   const items = JSON.parse(readFileSync(opts.inputPath, "utf8")) as InputItem[];
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
+  // What readers see: local rows merged with the cross-device overlay.
+  const state = loadFactState(cfg.repoPath);
 
   // Hard gate (fail closed): if ANY item is a gated change, reject the whole
   // batch before writing anything. Gated changes must go through memory-propose.
+  // Judged against the merged view, so a protected fact from another device is
+  // protected here too.
   for (const { entry } of items) {
-    if (isGatedChange(entry, idx.entries)) {
+    if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
       throw new Error(
         `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/procedural/pinned, or it edits/supersedes one) — use memory-propose`,
       );
@@ -35,7 +41,17 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
   }
 
   // A leak is reported before any other refusal (the apply sink checks again).
-  assertNoMergedLeak(idx.entries, items as MemoryApplyItem[], "memory-apply");
+  assertNoMergedLeak(idx.entries, items as MemoryApplyItem[], "memory-apply", state.overlay);
+
+  // A different id cannot retire a fact readers see from another device's
+  // memory: both values would stay current. Refuse, naming the same-id path.
+  const crossDevice = checkOverlaySupersedes(items, state);
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-write: refused the whole batch, nothing was written — ${crossDevice.length} item(s) supersede a fact from another device:\n` +
+      crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n"),
+    );
+  }
 
   // Observation-time order (fail closed, whole batch). A change to what a
   // current fact says — via `supersedes`, or under the same id — goes live only
@@ -46,7 +62,7 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
   // its value until a human reviews the change. Checked against what readers
   // see (local + overlay) and the state earlier items in this batch leave, so
   // one batch and the same items split over several calls agree.
-  const order = checkTimeOrder(items, loadFactState(cfg.repoPath));
+  const order = checkTimeOrder(items, state);
   const blocked = order.filter((v) => v.blocked);
   if (blocked.length > 0) {
     const listed = [...new Set(blocked.map((v) => v.index))].sort((a, b) => a - b).join(", ");
@@ -59,7 +75,7 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
     );
   }
 
-  const report: MemoryWriteReport = applyMemoryItems(cfg.repoPath, items as MemoryApplyItem[]);
+  const report: MemoryWriteReport = applyMemoryItems(cfg.repoPath, items as MemoryApplyItem[], { overlay: state.overlay });
   if (order.length > 0) report.timeOrder = order.map(({ index: _index, ...v }) => v);
   return report;
 }

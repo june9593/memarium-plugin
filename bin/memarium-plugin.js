@@ -14907,23 +14907,29 @@ function setFrontmatterField(md, key, value) {
 ${key}: ${value}`;
   return `${open}${patched}${close}${md.slice(whole.length)}`;
 }
-function assertNoMergedLeak(live, items, label) {
+function assertNoMergedLeak(live, items, label, overlay = {}) {
+  const files = (e) => e && Array.isArray(e.sourceFiles) ? e.sourceFiles : [];
   assertNoBlockingLeak(
     items.map(({ entry, body }) => {
-      const prior = live[entry.id];
-      const priorFiles = prior && Array.isArray(prior.sourceFiles) ? prior.sourceFiles : [];
       const ownFiles = Array.isArray(entry.sourceFiles) ? entry.sourceFiles : [];
       return {
-        entry: { id: entry.id, title: entry.title, summary: entry.summary, entities: entry.entities, sourceFiles: [...ownFiles, ...priorFiles] },
+        entry: {
+          id: entry.id,
+          title: entry.title,
+          summary: entry.summary,
+          entities: entry.entities,
+          sourceFiles: [...ownFiles, ...files(live[entry.id]), ...files(overlay[entry.id])]
+        },
         body
       };
     }),
     label
   );
 }
-function applyMemoryItems(repoPath, items) {
+function applyMemoryItems(repoPath, items, opts = {}) {
   const idx = loadMemoryIndex(repoPath);
-  assertNoMergedLeak(idx.entries, items, "memory-apply");
+  const overlay = opts.overlay ?? {};
+  assertNoMergedLeak(idx.entries, items, "memory-apply", overlay);
   const memRoot = resolve2(join15(repoPath, "memory"));
   const willExist = { ...idx.entries };
   const planned = [];
@@ -15014,6 +15020,16 @@ function applyMemoryItems(repoPath, items) {
         entry.sourceSessions = uni(entry.sourceSessions, prior.sourceSessions);
         entry.sourceFiles = uni(entry.sourceFiles, prior.sourceFiles);
         entry.sourceCommits = uni(entry.sourceCommits, prior.sourceCommits);
+      }
+      const remote = overlay[entry.id];
+      if (remote) {
+        const uni = (next, prev) => Array.from(/* @__PURE__ */ new Set([...Array.isArray(prev) ? prev : [], ...next]));
+        entry.sourceSessions = uni(entry.sourceSessions, remote.sourceSessions);
+        entry.sourceFiles = uni(entry.sourceFiles, remote.sourceFiles);
+        entry.sourceCommits = uni(entry.sourceCommits, remote.sourceCommits);
+        const remoteDay = calendarDate(remote.updatedAt);
+        const ownDay = calendarDate(entry.updatedAt);
+        if (remoteDay !== null && (ownDay === null || ownDay < remoteDay)) entry.updatedAt = String(remote.updatedAt);
       }
       if (supersede) {
         const target = idx.entries[supersede.targetId];
@@ -15151,17 +15167,19 @@ function readRows(read) {
 function loadSessionTimes(repoPath, opts = {}) {
   const nowMs = opts.nowMs ?? Date.now();
   const times = new SessionTimes();
-  const seen = /* @__PURE__ */ new Set();
   const ingest = (rows) => {
     for (const [key, row] of Object.entries(rows)) {
-      if (seen.has(key) || !row || typeof row !== "object") continue;
+      if (!row || typeof row !== "object") continue;
       const r2 = row;
       if (typeof r2.sessionId !== "string" || r2.sessionId.length === 0) continue;
       if (typeof r2.tool !== "string" || !KNOWN_TOOLS.has(r2.tool) || key !== `${r2.tool}:${r2.sessionId}`) continue;
-      const at = plausible(epochMs(r2.endedAt), nowMs) ?? plausible(epochMs(r2.startedAt), nowMs);
-      if (at === null) continue;
-      seen.add(key);
-      times.add({ key, sessionId: r2.sessionId, project: typeof r2.project === "string" && r2.project ? r2.project : null, at });
+      times.add({
+        key,
+        sessionId: r2.sessionId,
+        shortId: typeof r2.shortId === "string" && r2.shortId.length > 0 ? r2.shortId : null,
+        project: typeof r2.project === "string" && r2.project ? r2.project : null,
+        at: plausible(epochMs(r2.endedAt), nowMs) ?? plausible(epochMs(r2.startedAt), nowMs)
+      });
     }
   };
   ingest(readRows(() => loadIndex(repoPath)));
@@ -15172,13 +15190,15 @@ function loadSessionTimes(repoPath, opts = {}) {
   }
   return times;
 }
+function effectiveScope(e) {
+  return realIdent(e.scope) ?? deriveMemoryIdentity({ id: typeof e.id === "string" ? e.id : "", project: e.project ?? null }).scope;
+}
 function entryProject(e) {
   if (!e) return null;
-  if (typeof e.project === "string" && e.project.length > 0) return e.project;
-  if (typeof e.scope === "string" && e.scope.startsWith("project:") && e.scope.length > "project:".length) {
-    return e.scope.slice("project:".length);
-  }
-  return null;
+  const project = realIdent(e.project);
+  if (project !== null) return project === "_global" ? null : project;
+  const scope = effectiveScope({ id: e.id ?? "", project: e.project ?? null, scope: e.scope });
+  return scope.startsWith("project:") && scope.length > "project:".length ? scope.slice("project:".length) : null;
 }
 function evidenceOf(entry, times) {
   const project = entryProject(entry);
@@ -15187,7 +15207,7 @@ function evidenceOf(entry, times) {
   const unverifiedSessions = [];
   for (const s of cited(entry)) {
     const row = times.resolve(s, project);
-    if (!row) {
+    if (!row || row.at === null) {
       unverifiedSessions.push(s);
       continue;
     }
@@ -15223,7 +15243,7 @@ function newEvidence(item, target, times) {
     const r2 = times.resolve(s, iProject);
     return !(r2 && targetKeys.has(r2.key));
   });
-  return evidenceOf({ sourceSessions: fresh, project: item.project, scope: item.scope }, times);
+  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times);
 }
 function carriesReceipts(item, target, times) {
   const theirs = cited(target);
@@ -15284,15 +15304,21 @@ function readStoredBody(root, entry) {
     return null;
   }
 }
-function effectiveEntry(entry, prior) {
+function effectiveEntry(entry, prior, overlayCopy) {
   const e = { ...entry };
   if (prior && prior.status === "archived") e.status = "archived";
   else if (e.status !== "active" && e.status !== "superseded" && e.status !== "pinned") e.status = "active";
-  const uni = (next, prev) => Array.from(/* @__PURE__ */ new Set([...Array.isArray(prev) ? prev : [], ...Array.isArray(next) ? next : []]));
-  e.sourceSessions = uni(e.sourceSessions, prior?.sourceSessions);
-  e.sourceFiles = uni(e.sourceFiles, prior?.sourceFiles);
-  e.sourceCommits = uni(e.sourceCommits, prior?.sourceCommits);
+  const uni = (next, ...prev) => Array.from(/* @__PURE__ */ new Set([
+    ...prev.flatMap((p2) => Array.isArray(p2) ? p2 : []),
+    ...Array.isArray(next) ? next : []
+  ]));
+  e.sourceSessions = uni(e.sourceSessions, prior?.sourceSessions, overlayCopy?.sourceSessions);
+  e.sourceFiles = uni(e.sourceFiles, prior?.sourceFiles, overlayCopy?.sourceFiles);
+  e.sourceCommits = uni(e.sourceCommits, prior?.sourceCommits, overlayCopy?.sourceCommits);
   return e;
+}
+function keepsEvidence(item, target, times) {
+  return carriesReceipts(item, target, times) || cited(item).length === 0 && cited(target).length === 0;
 }
 function checkTimeOrder(items, state) {
   const local = { ...state.local };
@@ -15325,12 +15351,13 @@ function checkTimeOrder(items, state) {
     const sup = supersedesId(entry);
     const supTarget = sup && sup !== entry.id ? seen[sup] : void 0;
     if (sup && supTarget && isCurrent(supTarget)) {
-      if (claimChanged(supTarget, bodyOf(sup, supTarget), entry, body)) verdict(sup, "supersede", supTarget, false);
-      else if (!carriesReceipts(entry, supTarget, state.times)) verdict(sup, "supersede", supTarget, true);
+      const changed = claimChanged(supTarget, bodyOf(sup, supTarget), entry, body) || effectiveScope(entry) !== effectiveScope(supTarget) || entryProject(entry) !== entryProject(supTarget);
+      if (changed) verdict(sup, "supersede", supTarget, false);
+      else if (!keepsEvidence(entry, supTarget, state.times)) verdict(sup, "supersede", supTarget, true);
     }
     const prior = seen[entry.id];
     if (prior && isCurrent(prior) && claimChanged(prior, bodyOf(entry.id, prior), entry, body)) verdict(entry.id, "rewrite", prior, false);
-    const eff = effectiveEntry(entry, local[entry.id]);
+    const eff = effectiveEntry(entry, local[entry.id], state.overlay?.[entry.id]);
     local[entry.id] = eff;
     seen[entry.id] = eff;
     source[entry.id] = "local";
@@ -15342,6 +15369,39 @@ function checkTimeOrder(items, state) {
     }
   });
   return out;
+}
+function checkOverlaySupersedes(items, state) {
+  const source = { ...state.sources ?? {} };
+  const sourceOf = (id) => source[id] ?? (state.local[id] ? "local" : "overlay");
+  const out = [];
+  items.forEach((it, index) => {
+    const entry = it?.entry;
+    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || entry.id === "") return;
+    const sup = supersedesId(entry);
+    const target = sup && sup !== entry.id ? state.view[sup] : void 0;
+    if (sup && target && isCurrent(target) && sourceOf(sup) === "overlay") out.push({ index, itemId: entry.id, targetId: sup });
+    source[entry.id] = "local";
+  });
+  return out;
+}
+function describeOverlaySupersede(v) {
+  return `[item ${v.index}] "${v.itemId}" supersedes "${v.targetId}", which readers see from another device's memory: a write here cannot retire that copy, so both values would stay current \u2014 write the change under the same id "${v.targetId}" instead (the local copy then replaces the one readers see)`;
+}
+function affectedRows(entry) {
+  const ids = /* @__PURE__ */ new Set([entry.id]);
+  const sup = supersedesId(entry);
+  if (sup) ids.add(sup);
+  return [...ids].sort();
+}
+function rowVersions(state, entry) {
+  return Object.fromEntries(affectedRows(entry).map((id) => {
+    const e = state.view[id];
+    return [id, factVersion(e, e ? state.readBody(id, e) : null)];
+  }));
+}
+function combinedVersion(rows) {
+  const canon = JSON.stringify(Object.keys(rows).sort().map((k2) => [k2, rows[k2]]));
+  return createHash("sha256").update(canon).digest("hex").slice(0, 12);
 }
 function describeBlocked(v) {
   const at = typeof v.index === "number" ? `[item ${v.index}] ` : "";
@@ -15356,11 +15416,12 @@ function loadFactState(repoPath, overlayRoot = aggregatedOverlayPath()) {
     local: loadMemoryIndex(repoPath).entries,
     view: merged.entries,
     sources: merged.sources,
+    overlay: overlay ? loadMemoryIndex(overlay).entries : {},
     times: loadSessionTimes(repoPath, { overlayRoot }),
     readBody: (id, e) => readStoredBody(merged.sources[id] === "overlay" && overlay ? overlay : repoPath, e)
   };
 }
-var AGGREGATED_SESSION_INDEX_REL, MIN_PLAUSIBLE_MS, FUTURE_SLACK_MS, SessionTimes, cited, text, day, authoredStatus, when, REASON;
+var AGGREGATED_SESSION_INDEX_REL, MIN_PLAUSIBLE_MS, FUTURE_SLACK_MS, push, SessionTimes, realIdent, cited, text, day, authoredStatus, when, REASON;
 var init_evidence_time = __esm({
   "src/memory/evidence-time.ts"() {
     "use strict";
@@ -15375,48 +15436,69 @@ var init_evidence_time = __esm({
     AGGREGATED_SESSION_INDEX_REL = `${REPO_DATA_DIR}/index.aggregated.json`;
     MIN_PLAUSIBLE_MS = Date.UTC(2e3, 0, 1);
     FUTURE_SLACK_MS = 24 * 3600 * 1e3;
+    push = (m, k2, r2) => {
+      const list = m.get(k2);
+      if (list) list.push(r2);
+      else m.set(k2, [r2]);
+    };
     SessionTimes = class {
+      byKey = /* @__PURE__ */ new Map();
       byId = /* @__PURE__ */ new Map();
+      byShort = /* @__PURE__ */ new Map();
       memo = /* @__PURE__ */ new Map();
       /** Lookups that had to scan every session (exposed for tests). */
       scans = 0;
       add(row) {
-        const list = this.byId.get(row.sessionId);
-        if (list) list.push(row);
-        else this.byId.set(row.sessionId, [row]);
         this.memo.clear();
+        const had = this.byKey.get(row.key);
+        if (had) {
+          if (row.at !== null && (had.at === null || row.at > had.at)) had.at = row.at;
+          if (had.project === null && row.project !== null) had.project = row.project;
+          if (had.shortId === null && row.shortId !== null) {
+            had.shortId = row.shortId;
+            push(this.byShort, row.shortId, had);
+          }
+          return;
+        }
+        const r2 = { ...row };
+        this.byKey.set(r2.key, r2);
+        push(this.byId, r2.sessionId, r2);
+        if (r2.shortId) push(this.byShort, r2.shortId, r2);
       }
       get size() {
-        return this.byId.size;
+        return this.byKey.size;
       }
-      /** Rows whose sessionId is the cited id, or — for a legacy short id of at
-       *  least SESSION_ID_PREFIX_MIN chars — a prefix relation in either direction. */
+      /** Rows a cited id may name: its exact sessionId; otherwise every row whose
+       *  recorded shortId equals it, plus — for an id of at least
+       *  SESSION_ID_PREFIX_MIN chars — every sessionId in a prefix relation. */
       candidates(id) {
         const hit = this.memo.get(id);
         if (hit) return hit;
         let rows = this.byId.get(id) ?? [];
-        if (rows.length === 0 && id.length >= SESSION_ID_PREFIX_MIN) {
-          this.scans++;
-          const found = [];
-          for (const [sid, list] of this.byId) {
-            if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) found.push(...list);
+        if (rows.length === 0) {
+          const found = new Set(this.byShort.get(id) ?? []);
+          if (id.length >= SESSION_ID_PREFIX_MIN) {
+            this.scans++;
+            for (const [sid, list] of this.byId) {
+              if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) for (const r2 of list) found.add(r2);
+            }
           }
-          rows = found;
+          rows = [...found];
         }
         this.memo.set(id, rows);
         return rows;
       }
-      /** The one session a cited id names for an entry of `project` (null = any
-       *  project), or null when no session or more than one identity matches. */
+      /** The one session identity a cited id names for an entry of `project`
+       *  (null = any project), or null when none or more than one matches. The
+       *  row's `at` is null when that session has no valid time. */
       resolve(id, project) {
         if (typeof id !== "string" || id.length === 0) return null;
         let rows = this.candidates(id);
         if (project !== null) rows = rows.filter((r2) => r2.project === project);
-        if (rows.length === 0) return null;
-        const first2 = rows[0];
-        return rows.every((r2) => r2.key === first2.key) ? first2 : null;
+        return rows.length === 1 ? rows[0] : null;
       }
     };
+    realIdent = (v) => typeof v === "string" && !isUnsetIdentValue(v) ? v.trim() : null;
     cited = (e) => e && Array.isArray(e.sourceSessions) ? e.sourceSessions.filter((s) => typeof s === "string" && s.length > 0) : [];
     text = (v) => typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "";
     day = (v) => v === null || v === void 0 || v === "" ? null : calendarDate(v) ?? String(v);
@@ -15444,15 +15526,23 @@ async function memoryWriteCmd(opts) {
   const items = JSON.parse(readFileSync11(opts.inputPath, "utf8"));
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
+  const state = loadFactState(cfg.repoPath);
   for (const { entry } of items) {
-    if (isGatedChange(entry, idx.entries)) {
+    if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
       throw new Error(
         `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/procedural/pinned, or it edits/supersedes one) \u2014 use memory-propose`
       );
     }
   }
-  assertNoMergedLeak(idx.entries, items, "memory-apply");
-  const order = checkTimeOrder(items, loadFactState(cfg.repoPath));
+  assertNoMergedLeak(idx.entries, items, "memory-apply", state.overlay);
+  const crossDevice = checkOverlaySupersedes(items, state);
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-write: refused the whole batch, nothing was written \u2014 ${crossDevice.length} item(s) supersede a fact from another device:
+` + crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n")
+    );
+  }
+  const order = checkTimeOrder(items, state);
   const blocked = order.filter((v) => v.blocked);
   if (blocked.length > 0) {
     const listed = [...new Set(blocked.map((v) => v.index))].sort((a, b2) => a - b2).join(", ");
@@ -15462,7 +15552,7 @@ async function memoryWriteCmd(opts) {
 Write the other items with memory-write, and queue only the listed items with memory-propose for review. Observation time comes from the session index of sourceSessions; do not change sourceSessions to get past this.`
     );
   }
-  const report = applyMemoryItems(cfg.repoPath, items);
+  const report = applyMemoryItems(cfg.repoPath, items, { overlay: state.overlay });
   if (order.length > 0) report.timeOrder = order.map(({ index: _index, ...v }) => v);
   return report;
 }
@@ -18276,6 +18366,7 @@ function readBody(repoPath, entry) {
 }
 function proposeStalenessFixes(repoPath, idx, report, now2) {
   const queued = [];
+  const state = loadFactState(repoPath);
   for (const f of report.issues) {
     if (f.layer !== "memory" || f.check !== "expired") continue;
     const live = idx.entries[f.id];
@@ -18292,6 +18383,7 @@ function proposeStalenessFixes(repoPath, idx, report, now2) {
       sourceSession: null,
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       // full ISO, matching memory-propose + the MemoryProposal.createdAt contract
+      ...((rows) => ({ targetVersion: combinedVersion(rows), targetRows: rows }))(rowVersions(state, fixed)),
       proposal: { entry: fixed, body: readBody(repoPath, live) }
     };
     try {
@@ -18394,6 +18486,7 @@ var init_memory_lint = __esm({
     init_lint();
     init_known_sessions();
     init_proposal_store();
+    init_evidence_time();
     init_gate();
   }
 });
@@ -18739,8 +18832,16 @@ async function memoryProposeCmd(opts) {
   assertNoBlockingLeak(items, "memory-propose");
   const state = loadFactState(cfg.repoPath);
   const order = items.flatMap((it, i2) => checkTimeOrder([it], state).map((v) => ({ ...v, index: i2 })));
+  const crossDevice = items.flatMap((it, i2) => checkOverlaySupersedes([it], state).map((v) => ({ ...v, index: i2 })));
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-propose: nothing was queued \u2014 ${crossDevice.length} item(s) supersede a fact from another device:
+` + crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n")
+    );
+  }
   items.forEach(({ entry }, i2) => {
-    if (!isGatedChange(entry, idx.entries) && !order.some((v) => v.index === i2 && v.blocked)) {
+    const gated = isGatedChange(entry, idx.entries) || isGatedChange(entry, state.view);
+    if (!gated && !order.some((v) => v.index === i2 && v.blocked)) {
       throw new Error(
         `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) and is not a change held back for lack of verified newer evidence \u2014 use memory-write`
       );
@@ -18786,17 +18887,18 @@ async function memoryProposeCmd(opts) {
       const { entry, body, rationale, sourceSession } = items[i2];
       entry.path = canonicalMemoryPath(entry);
       const evidence = order.filter((v) => v.index === i2).map(({ index: _index, ...v }) => v);
-      const target = state.view[tKey];
+      const targetRows = rowVersions(state, entry);
       const p2 = {
         proposalId: flatTargetKey(tKey),
         targetKey: tKey,
         proposedEntryId: entry.id,
-        action: deriveAction(entry, idx.entries),
+        action: deriveAction(entry, state.view),
         rationale: rationale ?? null,
         sourceSession: sourceSession ?? null,
         createdAt: (/* @__PURE__ */ new Date()).toISOString(),
         ...evidence.length > 0 ? { evidence } : {},
-        targetVersion: factVersion(target, target ? state.readBody(tKey, target) : null),
+        targetVersion: combinedVersion(targetRows),
+        targetRows,
         proposal: { entry, body }
       };
       const r2 = publishProposal(cfg.repoPath, p2);
@@ -18895,8 +18997,12 @@ function buildView(p2, live, state) {
 }
 function now(p2, state) {
   const current = state.view[p2.targetKey];
-  const currentTargetVersion = factVersion(current, current ? state.readBody(p2.targetKey, current) : null);
+  const rows = rowVersions(state, p2.proposal.entry);
+  const currentTargetVersion = combinedVersion(rows);
   const targetVersion = typeof p2.targetVersion === "string" ? p2.targetVersion : null;
+  const was = p2.targetRows && typeof p2.targetRows === "object" ? p2.targetRows : null;
+  const targetChanged = targetVersion === null ? null : targetVersion !== currentTargetVersion;
+  const changedRows = targetChanged === false ? [] : Object.keys(rows).filter((id) => !was || was[id] !== rows[id]).map((id) => ({ id, summary: state.view[id] ? String(state.view[id].summary ?? "") : null, status: state.view[id] ? String(state.view[id].status) : null }));
   let evidenceNow = [];
   try {
     evidenceNow = checkTimeOrder([p2.proposal], state).map(({ index: _index, ...v }) => v);
@@ -18907,16 +19013,19 @@ function now(p2, state) {
     evidenceNow,
     targetVersion,
     currentTargetVersion,
-    targetChanged: targetVersion !== null && targetVersion !== currentTargetVersion,
+    targetChanged,
+    changedRows,
     currentTarget: current ? { summary: String(current.summary ?? ""), status: String(current.status) } : null
   };
 }
 function evidenceLines(v, indent) {
   const at = (x2) => x2 && typeof x2.observedAt === "string" ? x2.observedAt : "unverified";
   const lines = v.evidenceNow.map((e) => `${indent}observed: new evidence ${at(e.item)} \xB7 current ${e.targetId} ${at(e.target)} \u2192 ${e.order}${e.blocked ? " (held for review)" : ""}`);
-  if (v.targetChanged) {
-    const cur = v.currentTarget ? `"${v.currentTarget.summary}" [${v.currentTarget.status}]` : "no longer present";
-    lines.push(`${indent}TARGET CHANGED since queued: now ${cur} (version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
+  const rowsNow = v.changedRows.map((r2) => `${r2.id} ${r2.summary === null ? "absent" : `"${r2.summary}" [${r2.status}]`}`).join("; ");
+  if (v.targetChanged === true) {
+    lines.push(`${indent}CHANGED since queued: ${rowsNow} (version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
+  } else if (v.targetChanged === null) {
+    lines.push(`${indent}NOT VERIFIED: queued without a version, so changes since cannot be checked; now ${rowsNow} (version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
   }
   return lines;
 }
@@ -18973,7 +19082,7 @@ async function memoryDiffCmd(opts) {
     } else {
       proposals = listProposals(cfg.repoPath);
     }
-    const views = proposals.map((p2) => buildView(p2, idx.entries[p2.targetKey], state));
+    const views = proposals.map((p2) => buildView(p2, state.view[p2.targetKey] ?? idx.entries[p2.targetKey], state));
     if (opts.json) {
       console.log(JSON.stringify(views, null, 2));
       return;
@@ -19051,17 +19160,26 @@ async function memoryApproveCmd(opts) {
   const cfg = readPluginConfig();
   const prop = readProposal(cfg.repoPath, opts.id);
   if (!prop) throw new Error(`memory-approve: no pending proposal for "${opts.id}"`);
-  if (typeof prop.targetVersion === "string") {
-    const state = loadFactState(cfg.repoPath);
-    const current = state.view[prop.targetKey];
-    const now2 = factVersion(current, current ? state.readBody(prop.targetKey, current) : null);
-    if (now2 !== prop.targetVersion && opts.confirmTarget !== now2) {
-      throw new Error(
-        `memory-approve: "${prop.targetKey}" changed after this proposal was queued (queued against version ${prop.targetVersion}; current version ${now2}${current ? `: "${current.summary}" [${current.status}]` : ", no longer present"}); nothing was applied. Review the current version with memory-diff --id ${prop.targetKey}, then run memory-approve --id ${prop.targetKey} --confirm-target ${now2} to apply over it, or memory-reject it.`
-      );
-    }
+  const state = loadFactState(cfg.repoPath);
+  const crossDevice = checkOverlaySupersedes([prop.proposal], state);
+  if (crossDevice.length > 0) {
+    throw new Error(`memory-approve: nothing was applied \u2014 ${describeOverlaySupersede(crossDevice[0])}; reject this proposal and propose the change under that id`);
   }
-  const report = applyMemoryItems(cfg.repoPath, [prop.proposal]);
+  const rows = rowVersions(state, prop.proposal.entry);
+  const now2 = combinedVersion(rows);
+  const recorded = typeof prop.targetVersion === "string" ? prop.targetVersion : null;
+  if (recorded !== now2 && opts.confirmTarget !== now2) {
+    const was = prop.targetRows && typeof prop.targetRows === "object" ? prop.targetRows : null;
+    const changed = Object.keys(rows).filter((id) => !was || was[id] !== rows[id]);
+    const describe = changed.map((id) => {
+      const cur = state.view[id];
+      return `${id}: ${cur ? `"${cur.summary}" [${cur.status}]` : "absent"}`;
+    }).join("; ");
+    throw new Error(
+      `memory-approve: nothing was applied \u2014 ` + (recorded === null ? `"${prop.targetKey}" was queued without a version (before 0.22.11), so whether its rows changed cannot be checked` : `rows this proposal changes were updated after it was queued`) + ` (now: ${describe}; current version ${now2}). Review them with memory-diff --id ${prop.targetKey}, then run memory-approve --id ${prop.targetKey} --confirm-target ${now2} to apply over this version, or memory-reject it.`
+    );
+  }
+  const report = applyMemoryItems(cfg.repoPath, [prop.proposal], { overlay: state.overlay });
   const path = deleteProposal(cfg.repoPath, prop.targetKey);
   if (!path) {
     throw new Error(

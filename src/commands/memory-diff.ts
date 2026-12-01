@@ -2,7 +2,9 @@ import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadMemoryIndex } from "../memory/index-store.js";
 import { listProposals, readProposal, type MemoryProposal } from "../memory/proposal-store.js";
 import type { MemoryEntry } from "../memory/types.js";
-import { checkTimeOrder, factVersion, loadFactState, type FactState, type TimeOrderVerdict } from "../memory/evidence-time.js";
+import {
+  checkTimeOrder, combinedVersion, loadFactState, rowVersions, type FactState, type TimeOrderVerdict,
+} from "../memory/evidence-time.js";
 
 export interface MemoryDiffOptions { id?: string; json?: boolean; }
 
@@ -37,11 +39,16 @@ interface DiffView {
   evidence: TimeOrderVerdict[];
   /** The same order recomputed against the target as it is now. */
   evidenceNow: TimeOrderVerdict[];
-  /** Target version recorded at queue time (null for proposals queued before 0.22.11). */
+  /** Version of the rows this proposal changes, recorded at queue time (null for
+   *  proposals queued before 0.22.11). */
   targetVersion: string | null;
-  /** The target's version now; pass it to memory-approve --confirm-target when it changed. */
+  /** Their version now; pass it to memory-approve --confirm-target when it changed. */
   currentTargetVersion: string;
-  targetChanged: boolean;
+  /** true: some row changed since queuing; null: no version was recorded, so
+   *  it cannot be told (approval then needs --confirm-target too). */
+  targetChanged: boolean | null;
+  /** The rows that changed since queuing (all of them when nothing was recorded). */
+  changedRows: Array<{ id: string; summary: string | null; status: string | null }>;
   /** The target as readers see it now (null when absent). */
   currentTarget: { summary: string; status: string } | null;
   display: DiffDisplay;
@@ -98,16 +105,21 @@ function buildView(p: MemoryProposal, live: MemoryEntry | undefined, state: Fact
   };
 }
 
-/** The target as it is now, and the proposal's time order against it. */
-function now(p: MemoryProposal, state: FactState): Pick<DiffView, "evidenceNow" | "targetVersion" | "currentTargetVersion" | "targetChanged" | "currentTarget"> {
+/** The rows the proposal changes as they are now, and its time order against them. */
+function now(p: MemoryProposal, state: FactState): Pick<DiffView, "evidenceNow" | "targetVersion" | "currentTargetVersion" | "targetChanged" | "changedRows" | "currentTarget"> {
   const current = state.view[p.targetKey];
-  const currentTargetVersion = factVersion(current, current ? state.readBody(p.targetKey, current) : null);
+  const rows = rowVersions(state, p.proposal.entry);
+  const currentTargetVersion = combinedVersion(rows);
   const targetVersion = typeof p.targetVersion === "string" ? p.targetVersion : null;
+  const was = p.targetRows && typeof p.targetRows === "object" ? p.targetRows : null;
+  const targetChanged = targetVersion === null ? null : targetVersion !== currentTargetVersion;
+  const changedRows = targetChanged === false ? [] : Object.keys(rows)
+    .filter((id) => !was || was[id] !== rows[id])
+    .map((id) => ({ id, summary: state.view[id] ? String(state.view[id]!.summary ?? "") : null, status: state.view[id] ? String(state.view[id]!.status) : null }));
   let evidenceNow: TimeOrderVerdict[] = [];
   try { evidenceNow = checkTimeOrder([p.proposal], state).map(({ index: _index, ...v }) => v); } catch { evidenceNow = []; }
   return {
-    evidenceNow, targetVersion, currentTargetVersion,
-    targetChanged: targetVersion !== null && targetVersion !== currentTargetVersion,
+    evidenceNow, targetVersion, currentTargetVersion, targetChanged, changedRows,
     currentTarget: current ? { summary: String(current.summary ?? ""), status: String(current.status) } : null,
   };
 }
@@ -118,10 +130,13 @@ function evidenceLines(v: DiffView, indent: string): string[] {
   const at = (x: { observedAt?: unknown } | undefined) => (x && typeof x.observedAt === "string" ? x.observedAt : "unverified");
   const lines = v.evidenceNow.map((e) =>
     `${indent}observed: new evidence ${at(e.item)} · current ${e.targetId} ${at(e.target)} → ${e.order}${e.blocked ? " (held for review)" : ""}`);
-  if (v.targetChanged) {
-    const cur = v.currentTarget ? `"${v.currentTarget.summary}" [${v.currentTarget.status}]` : "no longer present";
-    lines.push(`${indent}TARGET CHANGED since queued: now ${cur} (version ${v.currentTargetVersion}); ` +
+  const rowsNow = v.changedRows.map((r) => `${r.id} ${r.summary === null ? "absent" : `"${r.summary}" [${r.status}]`}`).join("; ");
+  if (v.targetChanged === true) {
+    lines.push(`${indent}CHANGED since queued: ${rowsNow} (version ${v.currentTargetVersion}); ` +
       `approving needs --confirm-target ${v.currentTargetVersion}`);
+  } else if (v.targetChanged === null) {
+    lines.push(`${indent}NOT VERIFIED: queued without a version, so changes since cannot be checked; now ${rowsNow} ` +
+      `(version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
   }
   return lines;
 }
@@ -187,7 +202,9 @@ export async function memoryDiffCmd(opts: MemoryDiffOptions): Promise<void> {
     } else {
       proposals = listProposals(cfg.repoPath);
     }
-    const views = proposals.map((p) => buildView(p, idx.entries[p.targetKey], state));
+    // Compare against what readers see (local + overlay), so a rewrite of a
+    // fact from another device shows as an update, not a create.
+    const views = proposals.map((p) => buildView(p, state.view[p.targetKey] ?? idx.entries[p.targetKey], state));
     if (opts.json) { console.log(JSON.stringify(views, null, 2)); return; }
     if (opts.id) { console.log(views.length ? renderDetail(views[0]) : "No pending memory proposals."); return; }
     console.log(renderList(views));

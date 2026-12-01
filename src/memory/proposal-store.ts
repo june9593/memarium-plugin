@@ -20,11 +20,15 @@ export interface MemoryProposal {
    *  by memory-propose from the spool index (absent when it replaces nothing).
    *  Display only for the reviewer; approval does not re-check it. */
   evidence?: TimeOrderVerdict[];
-  /** factVersion of the target when the proposal was queued ("absent" when it
-   *  did not exist). memory-approve refuses to apply over a target that has
-   *  changed since, unless the reviewer confirms the current version. Absent on
-   *  proposals queued before 0.22.11. */
+  /** One fingerprint over every row approval can change (the proposed entry's
+   *  id and the fact it supersedes), as readers saw them when the proposal was
+   *  queued. memory-approve refuses to apply when any of them has changed since
+   *  — or when no version was recorded (queued before 0.22.11) — unless the
+   *  reviewer confirms the current version. */
   targetVersion?: string;
+  /** The per-row versions behind `targetVersion` ("absent" for a row that did
+   *  not exist), so a reviewer sees which row changed. */
+  targetRows?: Record<string, string>;
   proposal: { entry: MemoryEntry; body: string };
 }
 
