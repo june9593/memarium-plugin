@@ -154,7 +154,10 @@ describe("memory write leak filter", () => {
       proposal: { entry: entry as never, body: "first run /Users/alice/secret/build.sh, then commit" },
     });
     const { memoryApproveCmd } = await import("../../src/commands/memory-approve.js");
-    const err = await memoryApproveCmd({ id: "procedural/p/leaky-approved" }).then(() => null, (e: Error) => e);
+    // Queued without a version, so the reviewer confirms the version memory-diff shows.
+    const { loadFactState, rowVersions, combinedVersion } = await import("../../src/memory/evidence-time.js");
+    const confirmTarget = combinedVersion(rowVersions(loadFactState(repo), entry as never));
+    const err = await memoryApproveCmd({ id: "procedural/p/leaky-approved", confirmTarget }).then(() => null, (e: Error) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err!.message).toMatch(/home-path leak/);
     // nothing persisted — the sink threw before writing

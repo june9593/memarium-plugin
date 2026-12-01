@@ -244,8 +244,8 @@ describe("one pending proposal per target, approved against the version that was
     const [v] = await diffJson();
     expect(v).toMatchObject({ targetChanged: true, currentTarget: { summary: "staging 环境日志保留 4 天" } });
     expect(v!.evidenceNow).toEqual([expect.objectContaining({ order: "not-newer", target: expect.objectContaining({ observedAt: ENDED[S.DEC] }) })]);
-    await expect(approve(OCT.id)).rejects.toThrow(/changed after this proposal was queued[\s\S]*--confirm-target/);
-    await expect(approve(OCT.id, "000000000000")).rejects.toThrow(/changed after/);
+    await expect(approve(OCT.id)).rejects.toThrow(/updated after it was queued[\s\S]*--confirm-target/);
+    await expect(approve(OCT.id, "000000000000")).rejects.toThrow(/updated after it was queued/);
     expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 4 天" });
     await approve(OCT.id, v!.currentTargetVersion as string); // the reviewer confirms the version they saw
     expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 7 天" });
@@ -255,7 +255,7 @@ describe("one pending proposal per target, approved against the version that was
     await write({ entry: OCT, body: OCT_BODY });
     await propose({ entry: corrected(), body: "4" });
     await write({ entry: { ...OCT, sourceSessions: [S.NOV], entities: ["ops"] }, body: OCT_BODY }); // same value, new receipt: target version changes
-    await expect(approve(OCT.id)).rejects.toThrow(/changed after/);
+    await expect(approve(OCT.id)).rejects.toThrow(/updated after it was queued/);
     await reject(OCT.id);
     await propose({ entry: corrected(), body: "4" });
     await approve(OCT.id);
@@ -313,5 +313,137 @@ describe("the merged view: a fact from a sibling device", () => {
     const hits = buildRecallPayload({ project: SLUG, q: "staging 日志保留期" }).entries;
     expect(hits.map((h) => h.id).slice(0, 2)).toEqual([fact.id, late().id]);
     expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
+  });
+});
+
+describe("REVIEW-3922: cross-device facts, multi-row review, dedup and session identity", () => {
+  const ov = () => join(root, "mem", "aggregated");
+  /** A sibling device's view: memory rows (with bodies) and session rows on main. */
+  function overlayWith(entries: Array<[MemoryEntry, string]>, sessions: Record<string, unknown>) {
+    const o = ov();
+    mkdirSync(join(o, ".memarium"), { recursive: true });
+    const rows: Record<string, MemoryEntry> = {};
+    for (const [e, body] of entries) {
+      const path = canonicalMemoryPath(e);
+      rows[e.id] = { ...e, path };
+      mkdirSync(dirname(join(o, path)), { recursive: true });
+      writeFileSync(join(o, path), renderMemoryMarkdown({ ...e, path }, body));
+    }
+    writeFileSync(join(o, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries: rows }));
+    writeFileSync(join(o, ".memarium/index.aggregated.json"), JSON.stringify({ version: 1, entries: sessions }));
+  }
+  const LAPTOP = "f1e2d3c4-5b6a-4789-8a9b-000000000006";
+  const laptopRow = (id: string, at: string, tool = "codex") => ({ [`${tool}:${id}`]: { ...indexRow(id, at, SLUG, tool), originDevice: "laptop" } });
+  const recallSummaries = async () => {
+    const { buildRecallPayload } = await import("../../src/commands/recall.js");
+    return buildRecallPayload({ project: SLUG, q: "staging 日志保留期" }).entries.map((h) => [h.id, h.summary]);
+  };
+
+  it.each([["one batch", true], ["two calls", false]])(
+    "1: restating an overlay fact locally keeps its October receipt, so September cannot change it (%s)", async (_n, together) => {
+      overlayWith([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], laptopRow(LAPTOP, ENDED[S.OCT]!));
+      const meta = { entry: { ...OCT, sourceSessions: [S.AUG] }, body: OCT_BODY };
+      const seven = { entry: inPlace("staging 环境日志保留 7 天", [S.SEP]), body: "七天" };
+      if (together) {
+        await expect(write(meta, seven)).rejects.toThrow(/item index 1[\s\S]*not newer/);
+      } else {
+        await write(meta);
+        expect(live()[OCT.id]!.sourceSessions.sort()).toEqual([LAPTOP, S.AUG].sort()); // the local copy kept the overlay's receipt
+        await expect(write(seven)).rejects.toThrow(/not newer/);
+      }
+      expect(await recallSummaries()).toEqual([[OCT.id, OCT.summary]]);
+    });
+
+  it("2: approval re-checks every row the proposal changes, not just its queue slot", async () => {
+    const A = OCT;
+    const B = entry({ slug: "staging-log-retention-b", summary: "staging 环境日志保留 5 天", sessions: [S.NOV], supersedes: A.id });
+    await write({ entry: A, body: OCT_BODY });
+    await write({ entry: B, body: "五天" });
+    const old = { entry: { ...B, summary: "staging 环境日志保留 7 天", sourceSessions: [S.AUG] }, body: "七天" }; // still says supersedes: A
+    const queued = await propose(old);
+    expect(queued.targetKeys).toEqual([A.id]); // queued in A's slot …
+    await write({ entry: { ...B, summary: "staging 环境日志保留 4 天", sourceSessions: [S.DEC] }, body: "四天" }); // … but B changes
+    const [v] = await diffJson();
+    expect(v).toMatchObject({ targetChanged: true, changedRows: [expect.objectContaining({ id: B.id, summary: "staging 环境日志保留 4 天" })] });
+    await expect(approve(A.id)).rejects.toThrow(/updated after it was queued/);
+    expect(active()).toEqual({ [B.id]: "staging 环境日志保留 4 天" });
+    await approve(A.id, v!.currentTargetVersion as string);
+    expect(active()).toEqual({ [B.id]: "staging 环境日志保留 7 天" });
+  });
+
+  it("2: a proposal queued without a version is not reported as verified, and needs confirmation", async () => {
+    await write({ entry: OCT, body: OCT_BODY });
+    const { writeProposal } = await import("../../src/memory/proposal-store.js");
+    const legacy = inPlace("staging 环境日志保留 7 天", [S.AUG]);
+    writeProposal(repo, { proposalId: OCT.id.split("/").join("__"), targetKey: OCT.id, proposedEntryId: OCT.id, action: "update",
+      rationale: null, sourceSession: null, createdAt: "2026-11-01T00:00:00Z", proposal: { entry: legacy, body: "七天" } });
+    const [v] = await diffJson();
+    expect(v).toMatchObject({ targetVersion: null, targetChanged: null });
+    await expect(approve(OCT.id)).rejects.toThrow(/queued without a version/);
+    await approve(OCT.id, v!.currentTargetVersion as string);
+    expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 7 天" });
+  });
+
+  it("3: a different id cannot supersede a fact from another device; the same-id correction leaves one current value", async () => {
+    overlayWith([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], laptopRow(LAPTOP, ENDED[S.OCT]!));
+    const other = { entry: entry({ slug: "staging-log-retention-dec", summary: "staging 环境日志保留 4 天", sessions: [S.DEC], supersedes: OCT.id }), body: "四天" };
+    await expect(write(other)).rejects.toThrow(/from another device[\s\S]*under the same id/);
+    await expect(propose(other)).rejects.toThrow(/from another device/);
+    const { writeProposal } = await import("../../src/memory/proposal-store.js");
+    writeProposal(repo, { proposalId: OCT.id.split("/").join("__"), targetKey: OCT.id, proposedEntryId: other.entry.id, action: "replace",
+      rationale: null, sourceSession: null, createdAt: "2026-12-01T00:00:00Z", proposal: other });
+    await expect(approve(OCT.id, "anything")).rejects.toThrow(/from another device/);
+    await (await import("../../src/commands/memory-reject.js")).memoryRejectCmd({ id: OCT.id });
+    const report = await write({ entry: { ...inPlace("staging 环境日志保留 4 天", [S.DEC]), updatedAt: "2026-11-01" }, body: "四天" });
+    expect(report.written).toBe(1);
+    expect(await recallSummaries()).toEqual([[OCT.id, "staging 环境日志保留 4 天"]]); // dated up to the overlay copy, so it is the one shown
+    expect(existsSync(join(ov(), canonicalMemoryPath(OCT)))).toBe(true);
+    expect(readFileSync(join(ov(), canonicalMemoryPath(OCT)), "utf8")).toContain(OCT.summary); // the overlay itself is untouched
+  });
+
+  it("4: a same-value dedup where neither record cites a session is allowed", async () => {
+    const bare = { ...OCT, sourceSessions: [] as string[] };
+    await write({ entry: bare, body: OCT_BODY });
+    const dedup = { ...bare, id: `semantic/${SLUG}/staging-log-retention-dedup`, supersedes: OCT.id };
+    const report = await write({ entry: dedup, body: OCT_BODY });
+    expect(report.superseded).toBe(1);
+    expect(active()).toEqual({ [dedup.id]: OCT.summary });
+  });
+
+  it("source identity: a stale local copy of a session does not understate an overlay fact's time", async () => {
+    // The device's spool stopped the shared session in August; main carries it to October.
+    spool({ [`claude:${LAPTOP}`]: indexRow(LAPTOP, ENDED[S.AUG]!) });
+    overlayWith([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], { [`claude:${LAPTOP}`]: { ...indexRow(LAPTOP, ENDED[S.OCT]!), originDevice: "laptop" } });
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.SEP]), body: "七天" })).rejects.toThrow(/not newer/);
+  });
+
+  it("source identity: a bare id two tools share in this project counts as ambiguous even with one invalid time", async () => {
+    spool({ [`codex:${S.DEC}`]: { ...indexRow(S.DEC, ENDED[S.DEC]!, SLUG, "codex"), endedAt: "garbage", startedAt: "garbage" } });
+    await write({ entry: OCT, body: OCT_BODY });
+    await expect(write({ entry: inPlace("staging 环境日志保留 4 天", [S.DEC]), body: "四天" })).rejects.toThrow(/no verified evidence beyond/);
+  });
+
+  it("source identity: an entry that omits project and scope does not borrow another project's session time", async () => {
+    spool({ [`claude:${LAPTOP}`]: indexRow(LAPTOP, ENDED[S.DEC]!, "github.com-example-other") });
+    await write({ entry: OCT, body: OCT_BODY });
+    const bare = { ...inPlace("staging 环境日志保留 4 天", [LAPTOP]) } as Partial<MemoryEntry>;
+    delete bare.project; delete bare.scope;
+    await expect(write({ entry: bare as MemoryEntry, body: "四天" })).rejects.toThrow(/no verified evidence beyond/);
+  });
+
+  it("source identity: a legacy Codex short id resolves by the index's recorded short id", async () => {
+    const uuid = "019a7f3e-5b2c-7d41-9e8f-1a2b3c4d5e6f";
+    spool({ [`codex:${uuid}`]: { ...indexRow(uuid, ENDED[S.OCT]!, SLUG, "codex"), shortId: "3c4d5e6f" } });
+    await write({ entry: { ...OCT, sourceSessions: ["3c4d5e6f"] }, body: OCT_BODY });
+    await expect(write({ entry: inPlace("staging 环境日志保留 7 天", [S.SEP]), body: "七天" })).rejects.toThrow(/not newer/);
+    await write({ entry: inPlace("staging 环境日志保留 4 天", [S.DEC]), body: "四天" }); // newer than October: allowed
+    expect(active()).toEqual({ [OCT.id]: "staging 环境日志保留 4 天" });
+  });
+
+  it("the proposal diff compares against the merged view: an overlay same-id rewrite is an update", async () => {
+    overlayWith([[{ ...OCT, sourceSessions: [LAPTOP] }, OCT_BODY]], laptopRow(LAPTOP, ENDED[S.OCT]!));
+    await propose({ entry: inPlace("staging 环境日志保留 7 天", [S.AUG]), body: "七天" });
+    const [v] = await diffJson();
+    expect(v).toMatchObject({ action: "update", display: expect.objectContaining({ changedFields: expect.arrayContaining(["summary"]) }) });
   });
 });

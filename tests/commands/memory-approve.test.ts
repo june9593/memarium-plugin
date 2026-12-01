@@ -33,9 +33,13 @@ describe("memoryApproveCmd", () => {
       originDevice: null, accessCount: 0, lastAccess: null, ...entryOver,
     } as never;
     const tk = targetKey(entry);
+    // Queued as memory-propose queues it: with the version of the rows it changes.
+    const { loadFactState, rowVersions, combinedVersion } = await import("../../src/memory/evidence-time.js");
+    const targetRows = rowVersions(loadFactState(repo), entry);
     writeProposal(repo, {
       proposalId: flatTargetKey(tk), targetKey: tk, proposedEntryId: (entry as { id: string }).id,
       action: "create", rationale: "r", sourceSession: "s", createdAt: "2026-06-12T00:00:00.000Z",
+      targetVersion: combinedVersion(targetRows), targetRows,
       proposal: { entry, body: "approved body" },
     });
   }

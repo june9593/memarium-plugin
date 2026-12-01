@@ -3,8 +3,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  SessionTimes, checkTimeOrder, claimChanged, evidenceOf, factVersion, loadSessionTimes, newEvidence, rankingTime,
-  type FactState,
+  SessionTimes, affectedRows, checkOverlaySupersedes, checkTimeOrder, claimChanged, combinedVersion, effectiveEntry, evidenceOf,
+  factVersion, loadSessionTimes, newEvidence, rankingTime, rowVersions, type FactState,
 } from "../../src/memory/evidence-time.js";
 import { scoreMemories } from "../../src/memory/score.js";
 import { renderPrimer } from "../../src/memory/primer.js";
@@ -22,7 +22,7 @@ const NOW = Date.parse("2026-12-02T12:00:00Z");
 
 function times(rows: Array<[string, string, (string | null)?, string?]> = Object.entries(AT).map(([id, at]) => [id, at, "p"])): SessionTimes {
   const t = new SessionTimes();
-  for (const [id, at, project = "p", tool = "claude"] of rows) t.add({ key: `${tool}:${id}`, sessionId: id, project, at: Date.parse(at) });
+  for (const [id, at, project = "p", tool = "claude"] of rows) t.add({ key: `${tool}:${id}`, sessionId: id, shortId: null, project, at: Date.parse(at) });
   return t;
 }
 
@@ -66,9 +66,12 @@ describe("loadSessionTimes", () => {
       "gemini:x1234567": row("x1234567", "2026-09-01T00:00:00Z", "p", "gemini"),
     });
     const t = loadSessionTimes(repo, { nowMs: NOW, overlayRoot: null });
-    expect(t.size).toBe(2);
+    expect(t.size).toBe(4); // identities: a row without a valid time still counts, a malformed one does not
     expect(t.resolve(OCT, "p")?.at).toBe(Date.parse("2026-10-01T09:30:00Z"));
     expect(t.resolve(AUG, "p")?.at).toBe(Date.parse("2026-08-10T10:00:00Z"));
+    expect(t.resolve(NOV, "p")).toMatchObject({ at: null });
+    expect(t.resolve("future-session-0000", "p")).toMatchObject({ at: null });
+    expect(t.resolve("other-session-id-0001", "p")).toBeNull();
   });
 
   it("an absent or corrupt index contributes nothing", () => {
@@ -249,5 +252,89 @@ describe("observation-capped recency (A3)", () => {
     const before = t.scans;
     renderPrimer("p", many, { now: "2026-12-02", sessionTimes: t });
     expect(t.scans - before).toBeLessThanOrEqual(7); // one scan per distinct unknown id, not per comparison
+  });
+});
+
+describe("REVIEW-3922: session identity and scope", () => {
+  it("a session the aggregated index carries past the device's stale copy takes the later time", () => {
+    const { repo, overlay } = repoWith({ [`claude:${OCT}`]: row(OCT, AT[AUG]!) }, { [`claude:${OCT}`]: { ...row(OCT, AT[OCT]!), originDevice: "laptop" } });
+    const t = loadSessionTimes(repo, { nowMs: NOW, overlayRoot: overlay });
+    expect(t.resolve(OCT, "p")?.at).toBe(Date.parse(AT[OCT]!));
+    // An overlay fact citing it is protected against a September change.
+    const SEP = "0d9e8f7a-1111-4b2c-8d3e-000000000005";
+    t.add({ key: `claude:${SEP}`, sessionId: SEP, shortId: null, project: "p", at: Date.parse("2026-09-06T09:00:00Z") });
+    const fact = entry("semantic/p/retention", { sourceSessions: [OCT] });
+    const s = { ...state([], t, [fact]) };
+    expect(checkTimeOrder([{ entry: { ...fact, summary: "保留 7 天", sourceSessions: [SEP] }, body: "七天" }], s)[0])
+      .toMatchObject({ order: "not-newer", blocked: true });
+  });
+
+  it("two tools sharing a bare id in one project are ambiguous even when one time is invalid", () => {
+    const { repo } = repoWith({ [`claude:${AUG}`]: row(AUG, AT[DEC]!), [`codex:${AUG}`]: row(AUG, "1970-01-01T00:00:00Z", "p", "codex") });
+    const t = loadSessionTimes(repo, { nowMs: NOW, overlayRoot: null });
+    expect(t.resolve(AUG, "p")).toBeNull();
+    expect(evidenceOf({ id: "semantic/p/x", sourceSessions: [AUG], project: "p", scope: "project:p" }, t).observedAt).toBeNull();
+  });
+
+  it("an entry without project or scope resolves sessions in the project its id names, as it is persisted", () => {
+    const t = times([[AUG, AT[DEC]!, "other-project"]]);
+    const bare = { id: "semantic/p/x", sourceSessions: [AUG] } as unknown as MemoryEntry;
+    expect(evidenceOf({ ...bare, project: undefined as never, scope: undefined as never }, t).observedAt).toBeNull();
+    expect(evidenceOf({ ...bare, id: "semantic/other-project/x", project: undefined as never, scope: undefined as never }, t).observedAt)
+      .toBe(Date.parse(AT[DEC]!));
+  });
+
+  it("a legacy Codex short id resolves by the short id the index recorded, only when unique", () => {
+    const uuid = "019a7f3e-5b2c-7d41-9e8f-1a2b3c4d5e6f";
+    const t = new SessionTimes();
+    t.add({ key: `codex:${uuid}`, sessionId: uuid, shortId: "3c4d5e6f", project: "p", at: Date.parse(AT[OCT]!) });
+    expect(t.resolve("3c4d5e6f", "p")?.key).toBe(`codex:${uuid}`); // a tail: no prefix relation to the full id
+    t.add({ key: "codex:019a7f3e-0000-7000-8000-00003c4d5e6f", sessionId: "019a7f3e-0000-7000-8000-00003c4d5e6f", shortId: "3c4d5e6f", project: "p", at: 1 });
+    expect(new SessionTimes().resolve("3c4d5e6f", "p")).toBeNull();
+    expect(t.resolve("3c4d5e6f", "p")).toBeNull();
+  });
+});
+
+describe("REVIEW-3922: restatements, cross-device supersedes and review versions", () => {
+  it("a same-value, same-scope dedup with no receipts on either side loses nothing and is allowed", () => {
+    const bare = entry("semantic/p/bare", { sourceSessions: [] });
+    const dedup = { ...bare, id: "semantic/p/bare-renamed", supersedes: bare.id };
+    expect(checkTimeOrder([{ entry: dedup, body: BODY }], state([bare]))).toEqual([]);
+    expect(checkTimeOrder([{ entry: { ...dedup, sourceSessions: [AUG] }, body: BODY }], state([bare]))[0]).toMatchObject({ blocked: true });
+    expect(checkTimeOrder([{ entry: { ...dedup, scope: "global", project: null }, body: BODY }], state([bare]))[0])
+      .toMatchObject({ order: "unverified-target", blocked: true }); // moving scope is a change, not a dedup
+  });
+
+  it("a local write of an overlay fact keeps the overlay copy's receipts in the effective state", () => {
+    const remote = entry("semantic/p/retention", { sourceSessions: [OCT] });
+    const s: FactState = { ...state([], times(), [remote]), overlay: { [remote.id]: remote } };
+    const meta = { ...remote, sourceSessions: [AUG] };
+    const seven = { ...remote, summary: "保留 7 天", sourceSessions: [NOV] }; // November is newer than the merged October receipt
+    const out = checkTimeOrder([{ entry: meta, body: BODY }, { entry: seven, body: "七天" }], s);
+    expect(out).toEqual([expect.objectContaining({ index: 1, order: "newer" })]);
+    expect(out[0]!.target.sessions.sort()).toEqual([AUG, OCT].sort());
+    const sep = checkTimeOrder([{ entry: meta, body: BODY }, { entry: { ...seven, sourceSessions: [AUG] }, body: "七天" }], s);
+    expect(sep[0]).toMatchObject({ index: 1, order: "no-new-evidence", blocked: true });
+    expect(effectiveEntry(meta, undefined, remote).sourceSessions.sort()).toEqual([AUG, OCT].sort());
+  });
+
+  it("flags a different-id supersede of a fact readers see from the overlay, not a same-id change", () => {
+    const remote = entry("semantic/p/retention", { sourceSessions: [OCT] });
+    const s: FactState = { ...state([], times(), [remote]), sources: { [remote.id]: "overlay" } };
+    const other = entry("semantic/p/retention-dec", { summary: "保留 4 天", sourceSessions: [DEC], supersedes: remote.id });
+    expect(checkOverlaySupersedes([{ entry: other, body: "4" }], s)).toEqual([{ index: 0, itemId: other.id, targetId: remote.id }]);
+    expect(checkOverlaySupersedes([{ entry: { ...remote, summary: "保留 4 天", sourceSessions: [DEC] }, body: "4" }], s)).toEqual([]);
+    expect(checkOverlaySupersedes([{ entry: { ...remote, sourceSessions: [OCT, DEC] }, body: BODY }, { entry: other, body: "4" }], s)).toEqual([]);
+  });
+
+  it("the review version covers the entry's own row and the row it supersedes", () => {
+    const a = entry("semantic/p/a", { status: "superseded", sourceSessions: [OCT] });
+    const b = entry("semantic/p/b", { summary: "保留 5 天", sourceSessions: [NOV], supersedes: a.id });
+    const proposal = { ...b, summary: "保留 7 天", sourceSessions: [AUG] };
+    expect(affectedRows(proposal)).toEqual([a.id, b.id]);
+    const before = combinedVersion(rowVersions(state([a, b]), proposal));
+    expect(combinedVersion(rowVersions(state([a, { ...b, summary: "保留 4 天" }]), proposal))).not.toBe(before);
+    expect(combinedVersion(rowVersions(state([{ ...a, status: "active" }, b]), proposal))).not.toBe(before);
+    expect(combinedVersion(rowVersions(state([a, b]), proposal))).toBe(before);
   });
 });

@@ -376,12 +376,15 @@ existing core/procedural/pinned memory, OR elevates an existing memory to
   items by index. Move exactly those items to the gated file with a `rationale`
   saying which session showed the new value, and re-run `memory-write` with the
   rest. Never add, drop or swap `sourceSessions` to get past this. Restating a
-  fact under a new id must keep its `sourceSessions`; otherwise skip it.
+  fact under a new id must keep its `sourceSessions`; otherwise skip it. A fact
+  that came from another device can only be changed under its own id: a
+  `supersedes` from a different id is refused, so write the change with that id.
 - **One pending proposal per target.** If `memory-propose` refuses because a
   different proposal for the same target is already pending, surface the
   pending one (`memory-diff --id <target>`) instead of retrying; re-proposing
-  the identical change is a no-op. If `memory-approve` reports that the target
-  changed after queuing, show the current version from `memory-diff` and pass
+  the identical change is a no-op. If `memory-approve` reports that a row the
+  proposal changes was updated after queuing (or that it was queued without a
+  version), show the current version from `memory-diff` and pass
   `--confirm-target <version>` only when the user approves that version.
 
 **Surface proposals for review — required, but NON-BLOCKING.** After

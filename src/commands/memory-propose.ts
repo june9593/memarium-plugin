@@ -5,7 +5,9 @@ import { isGatedChange, targetKey, deriveAction, canonicalMemoryPath } from "../
 import { publishProposal, readProposal, sameChange, flatTargetKey, type MemoryProposal } from "../memory/proposal-store.js";
 import { readFileSync as readFile, unlinkSync } from "node:fs";
 import { assertNoBlockingLeak } from "../memory/leak-scan.js";
-import { checkTimeOrder, factVersion, loadFactState } from "../memory/evidence-time.js";
+import {
+  checkOverlaySupersedes, checkTimeOrder, combinedVersion, describeOverlaySupersede, loadFactState, rowVersions,
+} from "../memory/evidence-time.js";
 import type { MemoryEntry } from "../memory/types.js";
 
 export interface MemoryProposeOptions { inputPath?: string; }
@@ -39,10 +41,22 @@ export async function memoryProposeCmd(opts: MemoryProposeOptions): Promise<Memo
   const state = loadFactState(cfg.repoPath);
   const order = items.flatMap((it, i) => checkTimeOrder([it], state).map((v) => ({ ...v, index: i })));
 
+  // A different id cannot retire a fact readers see from another device: an
+  // approval would leave both values current, so such an item is not queued.
+  const crossDevice = items.flatMap((it, i) => checkOverlaySupersedes([it], state).map((v) => ({ ...v, index: i })));
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-propose: nothing was queued — ${crossDevice.length} item(s) supersede a fact from another device:\n` +
+      crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n"),
+    );
+  }
+
   // Validate every item needs review before writing any proposal: a gated
-  // change, or a change memory-write refuses for lack of verified newer evidence.
+  // change (judged against the merged view too), or a change memory-write
+  // refuses for lack of verified newer evidence.
   items.forEach(({ entry }, i) => {
-    if (!isGatedChange(entry, idx.entries) && !order.some((v) => v.index === i && v.blocked)) {
+    const gated = isGatedChange(entry, idx.entries) || isGatedChange(entry, state.view);
+    if (!gated && !order.some((v) => v.index === i && v.blocked)) {
       throw new Error(
         `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) ` +
         `and is not a change held back for lack of verified newer evidence — use memory-write`,
@@ -95,17 +109,20 @@ export async function memoryProposeCmd(opts: MemoryProposeOptions): Promise<Memo
       const { entry, body, rationale, sourceSession } = items[i]!;
       entry.path = canonicalMemoryPath(entry); // paths are non-authoritative; normalize so the queued item is always approvable
       const evidence = order.filter((v) => v.index === i).map(({ index: _index, ...v }) => v);
-      const target = state.view[tKey];
+      // Every row approval can change (the entry's own id and the fact it
+      // supersedes), as readers see them now.
+      const targetRows = rowVersions(state, entry);
       const p: MemoryProposal = {
         proposalId: flatTargetKey(tKey),
         targetKey: tKey,
         proposedEntryId: entry.id,
-        action: deriveAction(entry, idx.entries),
+        action: deriveAction(entry, state.view),
         rationale: rationale ?? null,
         sourceSession: sourceSession ?? null,
         createdAt: new Date().toISOString(),
         ...(evidence.length > 0 ? { evidence } : {}),
-        targetVersion: factVersion(target, target ? state.readBody(tKey, target) : null),
+        targetVersion: combinedVersion(targetRows),
+        targetRows,
         proposal: { entry, body },
       };
       // Atomic, no-overwrite publication: another writer may have filled the

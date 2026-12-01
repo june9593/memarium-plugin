@@ -11,6 +11,7 @@ import { emptyQaIndex, type QaIndex } from "../qa/types.js";
 import { lintMemory, type LintFinding, type LintReport } from "../memory/lint.js";
 import { loadKnownSessions } from "../memory/known-sessions.js";
 import { writeProposal, flatTargetKey, type MemoryProposal } from "../memory/proposal-store.js";
+import { combinedVersion, loadFactState, rowVersions } from "../memory/evidence-time.js";
 import { targetKey, deriveAction, canonicalMemoryPath } from "../memory/gate.js";
 
 export interface MemoryLintOptions { cwd?: string; json?: boolean; fix?: boolean; }
@@ -31,6 +32,7 @@ function readBody(repoPath: string, entry: MemoryEntry): string {
  *  the repo, so the repo itself stays untouched. Returns the queued target keys. */
 function proposeStalenessFixes(repoPath: string, idx: MemoryIndex, report: LintReport, now: string): string[] {
   const queued: string[] = [];
+  const state = loadFactState(repoPath); // for the review version of each queued fix
   for (const f of report.issues) {
     if (f.layer !== "memory" || f.check !== "expired") continue;
     const live = idx.entries[f.id];
@@ -46,6 +48,7 @@ function proposeStalenessFixes(repoPath: string, idx: MemoryIndex, report: LintR
       rationale: `auto-staleness: ${f.detail} → mark superseded`,
       sourceSession: null,
       createdAt: new Date().toISOString(), // full ISO, matching memory-propose + the MemoryProposal.createdAt contract
+      ...((rows) => ({ targetVersion: combinedVersion(rows), targetRows: rows }))(rowVersions(state, fixed)),
       proposal: { entry: fixed, body: readBody(repoPath, live) },
     };
     // One pending proposal per target: a different change already waiting for
