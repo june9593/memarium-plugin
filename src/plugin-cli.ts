@@ -187,12 +187,12 @@ export async function run(argv: string[]) {
 
   program.command("memory-archive")
     .description("Archive stale/unused memories out of recall (reversible — keeps the .md + index row). Dry-run unless --apply.")
-    .option("--cwd <path>", "project dir (accepted for symmetry; archive plans store-wide)")
+    .option("--cwd <path>", "project dir (default: current dir); scopes the kept list shown — archive still plans store-wide")
     .option("--json", "emit the structured plan / result JSON instead of a human report")
     .option("--apply", "apply the plan (default: dry-run — prints the plan, writes nothing)")
     .action(async (o: { cwd?: string; json?: boolean; apply?: boolean }) => {
       const { memoryArchiveCmd } = await import("./commands/memory-archive.js");
-      await memoryArchiveCmd({ cwd: o.cwd, json: o.json, apply: o.apply });
+      await memoryArchiveCmd({ cwd: o.cwd ?? process.cwd(), json: o.json, apply: o.apply });
     });
 
   program.command("memory-unarchive")
