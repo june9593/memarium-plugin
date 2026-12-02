@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.22.12 — 2026-12-02
+
+### Tidy-up no longer archives current rules for a missing source or a pending decision
+
+- The digest's last step, `memory-archive --apply`, archived every memory none of
+  whose source sessions this device's index knows (`stale-provenance`). A
+  rule the user had just confirmed, or one with a correction queued for review,
+  disappeared from recall that way whenever its old source was not indexed —
+  sessions get pruned, come from another device, or were recorded under a
+  legacy id. An absent source is not evidence that a rule is wrong.
+- `stale-provenance` now archives only episodic memories (they point at
+  sessions). A semantic or procedural rule in that state stays active and is
+  listed as `kept` for review (`memory-lint` reports it too). It still meets
+  every other rule: an unused, low-importance rule is archived as before, and
+  usage counts are not treated as confirmation either way.
+- A memory that a pending local proposal would change — its own id, or the fact
+  it supersedes — is not archived by any rule until the proposal is approved
+  or rejected, so an approved update does not land on an archived row. Expired
+  facts kept this way stay out of recall (validity still filters them), and
+  a near-duplicate whose winner is kept only for such a review is not archived
+  in its favour. After a rejection the next tidy-up applies the rules again.
+- If a file in the pending-proposal queue cannot be read (torn or malformed
+  JSON), the queue cannot be shown to be complete, so `memory-archive --apply`
+  archives nothing, names the file and exits with an error; the queue is left
+  as it is. A dry run warns the same way.
+- `memory-archive` prints the kept entries (stderr on `--apply`; `held` in the
+  JSON plan and result). The plan stays store-wide, but the kept list is scoped
+  to the project of `--cwd` (default: the current directory) plus global and
+  user rules, so a single-project digest does not report other projects'
+  rules. When a row is kept both for a pending proposal and for a missing
+  source, the pending proposal is the reason shown. The digest skill tells the
+  agent to mention the kept entries.
+
 ## 0.22.11 — 2026-12-02
 
 ### A late, older or unverified observation no longer replaces a newer fact

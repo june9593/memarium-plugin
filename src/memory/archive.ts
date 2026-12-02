@@ -19,9 +19,26 @@ export interface ArchiveOpts {
    *  session is stale-provenance. Matching is id-form tolerant (short-id vs full
    *  sessionId) — see `isKnownSession` in known-sessions.ts. */
   knownSessions: Set<string> | undefined;
+  /** Ids a pending local proposal would change (the proposed entry's id and the
+   *  fact it supersedes). A human is deciding about these, so no rule archives
+   *  them until the proposal is approved or rejected. */
+  pendingTargets?: ReadonlySet<string>;
 }
 
-export interface ArchivePlan { archive: { id: string; reason: string }[] }
+/** An entry a rule matched that stays active, and why it is kept:
+ *  - `pending-proposal`: a queued proposal would change it; archiving it first
+ *    would decide the review (and leave an approved update archived).
+ *  - `source-not-indexed`: a long-lived rule (semantic / procedural) none of
+ *    whose source sessions this device's index knows. A source missing here
+ *    (pruned, another device's, a legacy id) is not evidence the rule is
+ *    wrong, so it is reported for review instead of archived. */
+export interface HeldEntry { id: string; reason: string; because: "pending-proposal" | "source-not-indexed" }
+
+export interface ArchivePlan { archive: { id: string; reason: string }[]; held: HeldEntry[] }
+
+/** Long-lived rules: their truth does not depend on the source transcript
+ *  still being in this device's index. Episodic memories point at sessions. */
+const DURABLE_TYPES: ReadonlySet<string> = new Set(["semantic", "procedural"]);
 
 /** Whole days between two ISO dates (now - then). NaN if either is unparseable,
  *  so callers' `> threshold` comparisons stay false on garbage dates. */
@@ -96,32 +113,42 @@ export function planArchival(entries: MemoryEntry[], usage: UsageMap, opts: Arch
   // isn't parseable (the rest of the module already assumes a usable `now`).
   const nowDate = calendarDate(opts.now) ?? opts.now;
 
-  // Per-entry rules FIRST — so the near-duplicate pass below can see whether each
-  // pair's WINNER is independently archivable before deciding the loser's fate.
-  for (const e of entries) {
-    if (!archivable(e)) continue;
+  const pending = opts.pendingTargets ?? new Set<string>();
+  const held = new Map<string, HeldEntry>();
+  // A pending proposal is the protection that changes the outcome, so it is the
+  // reason reported even when the row is also missing its source.
+  const hold = (id: string, reason: string, because: HeldEntry["because"]) => {
+    const had = held.get(id);
+    if (had && (had.because === "pending-proposal" || because !== "pending-proposal")) return;
+    held.set(id, { id, reason, because });
+  };
+
+  // The per-entry rules, first match wins. Returns the matching reason (or null)
+  // and whether the entry's every source session is missing from the index.
+  const ruleFor = (e: MemoryEntry): { reason: string | null; sourceMissing: boolean } => {
     // Rule 1: leftover superseded record — the replacement is already live.
-    if (e.status === "superseded") { pick(e.id, "superseded-cleanup"); continue; }
+    if (e.status === "superseded") return { reason: "superseded-cleanup", sourceMissing: false };
     // Rule 2: past its validTo. Compared as CALENDAR DATES (not raw strings) so
     // a same-day ISO timestamp counts as expired — the same semantics
     // memory-lint's `expired` check applies. An unparseable/absent validTo
     // yields null and never archives.
     const validToDate = calendarDate(e.validTo);
-    if (validToDate !== null && validToDate <= nowDate) { pick(e.id, "expired"); continue; }
+    if (validToDate !== null && validToDate <= nowDate) return { reason: "expired", sourceMissing: false };
     // Rule 3: episodic older than the max age.
     if (e.type === "episodic" && daysBetween(opts.now, e.updatedAt) > opts.episodicMaxAgeDays) {
-      pick(e.id, `stale-episodic:>${opts.episodicMaxAgeDays}d`); continue;
+      return { reason: `stale-episodic:>${opts.episodicMaxAgeDays}d`, sourceMissing: false };
     }
     // Rule 4: every supporting session is gone from the spool index. Matching is
     // ID-FORM TOLERANT via the shared `isStaleProvenance` — memories written by
     // older versions carry 8-char SHORT ids while the spool index carries FULL
     // sessionIds, and a set-membership test made every one of those look
     // evidence-less (31% of a real store). See known-sessions.ts for the history;
-    // do NOT inline a `.has()` here.
-    if (opts.knownSessions !== undefined && Array.isArray(e.sourceSessions) && e.sourceSessions.length > 0 &&
-        isStaleProvenance(e.sourceSessions, opts.knownSessions)) {
-      pick(e.id, "stale-provenance"); continue;
-    }
+    // do NOT inline a `.has()` here. It archives only episodic memories (pointers
+    // to sessions); a long-lived rule is held for review instead (HeldEntry), and
+    // still meets the rules below.
+    const sourceMissing = opts.knownSessions !== undefined && Array.isArray(e.sourceSessions) &&
+      e.sourceSessions.length > 0 && isStaleProvenance(e.sourceSessions, opts.knownSessions);
+    if (sourceMissing && !DURABLE_TYPES.has(e.type)) return { reason: "stale-provenance", sourceMissing };
     // Rule 5: never recalled, old, low-importance, and a semantic/procedural
     // fact. The device-local usage sidecar (if present) overrides the entry's
     // own accessCount for the "never used" test. An UNREADABLE importance never
@@ -132,8 +159,19 @@ export function planArchival(entries: MemoryEntry[], usage: UsageMap, opts: Arch
     if ((e.type === "semantic" || e.type === "procedural") && count === 0 &&
         imp !== null && imp <= opts.unusedMaxImportance &&
         daysBetween(opts.now, e.updatedAt) > opts.unusedMinAgeDays) {
-      pick(e.id, "unused-low-value"); continue;
+      return { reason: "unused-low-value", sourceMissing };
     }
+    return { reason: null, sourceMissing };
+  };
+
+  // Per-entry rules FIRST — so the near-duplicate pass below can see whether each
+  // pair's WINNER is independently archivable before deciding the loser's fate.
+  for (const e of entries) {
+    if (!archivable(e)) continue;
+    const { reason, sourceMissing } = ruleFor(e);
+    if (reason !== null && pending.has(e.id)) { hold(e.id, reason, "pending-proposal"); continue; }
+    if (reason !== null) { pick(e.id, reason); continue; }
+    if (sourceMissing) hold(e.id, "stale-provenance", "source-not-indexed");
   }
 
   // Near-duplicate pass LAST (needs the whole set + the per-entry decisions above).
@@ -175,12 +213,20 @@ export function planArchival(entries: MemoryEntry[], usage: UsageMap, opts: Arch
     // loser for the dedup reason — archiving both would wipe the shared knowledge
     // from recall. Let the loser survive as the one representative (its own
     // per-entry rule, if any, already ran above and stands).
-    if (chosen.has(winner.id)) continue;
+    // The same holds for a winner kept only because a proposal on it is pending:
+    // a rule already matched it (expired, say), so it is not a representative
+    // recall will show, and the loser stays as the one that is.
+    if (chosen.has(winner.id) || held.get(winner.id)?.because === "pending-proposal") continue;
     // Winner stays hot → archive the loser as its dedup representative. This SETS
     // the dedup reason even over a per-entry reason the loser also matched, so the
     // "near-duplicate-of:<winner>" label wins for a dup-loser that stays a loser.
-    if (archivable(loser)) chosen.set(loser.id, `near-duplicate-of:${winner.id}`);
+    if (!archivable(loser)) continue;
+    if (pending.has(loser.id)) { hold(loser.id, `near-duplicate-of:${winner.id}`, "pending-proposal"); continue; }
+    chosen.set(loser.id, `near-duplicate-of:${winner.id}`);
   }
 
-  return { archive: [...chosen].map(([id, reason]) => ({ id, reason })) };
+  return {
+    archive: [...chosen].map(([id, reason]) => ({ id, reason })),
+    held: [...held.values()].filter((h) => !chosen.has(h.id)),
+  };
 }
