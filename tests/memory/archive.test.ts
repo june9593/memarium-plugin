@@ -86,13 +86,72 @@ it("does NOT archive a recent episodic", () => {
   expect(p.archive).toEqual([]);
 });
 
+// Rule 4 archives episodic memories (pointers to sessions); the fixtures below
+// are recent episodics so Rule 3 does not claim them first.
+const ep = (o: Partial<MemoryEntry>): MemoryEntry => e({ type: "episodic", updatedAt: daysAgo(10), ...o });
+
 it("stale-provenance: fires when all sources gone, skipped when knownSessions undefined", () => {
-  const ent = e({ id: "semantic/p/sp", sourceSessions: ["s1", "s2"] });
+  const ent = ep({ id: "episodic/p/sp", sourceSessions: ["s1", "s2"] });
   expect(planArchival([ent], {}, opts).archive).toEqual([]); // undefined => skip
   const withKnown = { ...opts, knownSessions: new Set<string>() };
   expect(planArchival([ent], {}, withKnown).archive[0].reason).toBe("stale-provenance");
   const stillKnown = { ...opts, knownSessions: new Set(["s1"]) };
   expect(planArchival([ent], {}, stillKnown).archive).toEqual([]); // one source still present
+});
+
+it("stale-provenance holds a long-lived rule for review instead of archiving it", () => {
+  const withKnown = { ...opts, knownSessions: new Set(["other-session-0001"]) };
+  for (const type of ["semantic", "procedural"] as const) {
+    const rule = e({ id: `${type}/p/rule`, type, sourceSessions: ["7d3f0a92c1e84b55"], importance: 3 });
+    const p = planArchival([rule], {}, withKnown);
+    expect(p.archive).toEqual([]);
+    expect(p.held).toEqual([{ id: rule.id, reason: "stale-provenance", because: "source-not-indexed" }]);
+  }
+  // A held rule still meets the other rules: an unused low-value one is archived as before.
+  const low = e({ id: "semantic/p/low", sourceSessions: ["7d3f0a92c1e84b55"], importance: 2, updatedAt: daysAgo(70) });
+  expect(planArchival([low], {}, withKnown)).toEqual({ archive: [{ id: low.id, reason: "unused-low-value" }], held: [] });
+  // Usage is not confirmation: a used rule with missing sources is held the same way, not archived or exempted.
+  const used = e({ id: "semantic/p/used", sourceSessions: ["7d3f0a92c1e84b55"], accessCount: 9 });
+  expect(planArchival([used], {}, withKnown).held.map((h) => h.id)).toEqual([used.id]);
+});
+
+describe("a pending proposal holds the rows it would change", () => {
+  const withKnown = { ...opts, knownSessions: new Set(["other-session-0001"]) };
+  const pendingTargets = new Set(["episodic/p/gone", "semantic/p/exp", "semantic/p/u", "semantic/p/dup-low"]);
+  it("no rule archives them; the plan says why", () => {
+    const ents = [
+      ep({ id: "episodic/p/gone", sourceSessions: ["deadbeef"] }),
+      e({ id: "semantic/p/exp", validTo: daysAgo(1) }),
+      e({ id: "semantic/p/u", importance: 2, updatedAt: daysAgo(70) }),
+      e({ id: "semantic/p/free", importance: 2, updatedAt: daysAgo(70) }),   // not pending: archived as before
+    ];
+    const p = planArchival(ents, {}, { ...withKnown, pendingTargets });
+    expect(p.archive).toEqual([{ id: "semantic/p/free", reason: "unused-low-value" }]);
+    expect(p.held).toEqual([
+      { id: "episodic/p/gone", reason: "stale-provenance", because: "pending-proposal" },
+      { id: "semantic/p/exp", reason: "expired", because: "pending-proposal" },
+      { id: "semantic/p/u", reason: "unused-low-value", because: "pending-proposal" },
+    ]);
+  });
+  it("including as a near-duplicate loser", () => {
+    const win = e({ id: "semantic/p/dup-win", title: "deploy staging smoke check", summary: "run smoke-v2 before deploying staging", importance: 4, updatedAt: daysAgo(5) });
+    const low = e({ ...win, id: "semantic/p/dup-low", importance: 3 });
+    expect(planArchival([win, low], {}, opts).archive).toEqual([{ id: low.id, reason: `near-duplicate-of:${win.id}` }]);
+    const p = planArchival([win, low], {}, { ...opts, pendingTargets });
+    expect(p.archive).toEqual([]);
+    expect(p.held).toEqual([{ id: low.id, reason: `near-duplicate-of:${win.id}`, because: "pending-proposal" }]);
+  });
+  it("a winner kept only for its pending proposal is not the representative; the loser stays", () => {
+    const win = e({ id: "semantic/p/dup-win", title: "deploy staging smoke check", summary: "run smoke-v2 before deploying staging", importance: 4, updatedAt: daysAgo(5), validTo: daysAgo(1) });
+    const low = e({ ...win, id: "semantic/p/dup-other", importance: 3, validTo: null });
+    const p = planArchival([win, low], {}, { ...opts, pendingTargets: new Set([win.id]) });
+    expect(p.archive).toEqual([]);
+    expect(p.held).toEqual([{ id: win.id, reason: "expired", because: "pending-proposal" }]);
+    // A winner that is merely pending (no rule matched) is still hot: dedup as before.
+    const hot = { ...win, validTo: null };
+    expect(planArchival([hot, low], {}, { ...opts, pendingTargets: new Set([win.id]) }).archive)
+      .toEqual([{ id: low.id, reason: `near-duplicate-of:${win.id}` }]);
+  });
 });
 
 // The rule above only ever saw the SAME id form on both sides, which is exactly
@@ -119,15 +178,15 @@ describe("stale-provenance: mixed short/full session id forms (the 31%-of-store 
   });
 
   it("SHORT id matching NO known session prefix → STILL archived (the rule keeps working)", () => {
-    const ent = e({ id: "semantic/p/gone", sourceSessions: ["deadbeef"] });
+    const ent = ep({ id: "episodic/p/gone", sourceSessions: ["deadbeef"] });
     expect(planArchival([ent], {}, withKnown(FULL, OTHER_FULL)).archive)
-      .toEqual([{ id: "semantic/p/gone", reason: "stale-provenance" }]);
+      .toEqual([{ id: "episodic/p/gone", reason: "stale-provenance" }]);
   });
 
   it("a too-short sourceSession does not match everything → STILL archived", () => {
-    const ent = e({ id: "semantic/p/frag", sourceSessions: ["65"] });
+    const ent = ep({ id: "episodic/p/frag", sourceSessions: ["65"] });
     expect(planArchival([ent], {}, withKnown(FULL)).archive)
-      .toEqual([{ id: "semantic/p/frag", reason: "stale-provenance" }]);
+      .toEqual([{ id: "episodic/p/frag", reason: "stale-provenance" }]);
   });
 
   it("knownSessions undefined still SKIPS entirely, whatever the id form", () => {
@@ -140,11 +199,11 @@ describe("stale-provenance: mixed short/full session id forms (the 31%-of-store 
 
   it("mixed store: only the genuinely sourceless memory is planned", () => {
     const ents = [
-      e({ id: "semantic/p/short", sourceSessions: [SHORT] }),          // legacy short form, alive
-      e({ id: "semantic/p/full", sourceSessions: [OTHER_FULL] }),      // modern full form, alive
-      e({ id: "semantic/p/gone", sourceSessions: ["cafebabe-dead"] }), // really gone
+      ep({ id: "episodic/p/short", sourceSessions: [SHORT] }),          // legacy short form, alive
+      ep({ id: "episodic/p/full", sourceSessions: [OTHER_FULL] }),      // modern full form, alive
+      ep({ id: "episodic/p/gone", sourceSessions: ["cafebabe-dead"] }), // really gone
     ];
-    expect(ids(planArchival(ents, {}, withKnown(FULL, OTHER_FULL)))).toEqual(["semantic/p/gone"]);
+    expect(ids(planArchival(ents, {}, withKnown(FULL, OTHER_FULL)))).toEqual(["episodic/p/gone"]);
   });
 });
 
