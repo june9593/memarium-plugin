@@ -1,5 +1,6 @@
 import type { MemoryEntry, MemoryType } from "./types.js";
-import { calendarDate } from "./dates.js";
+import { calendarDate, epochMs } from "./dates.js";
+import { rankingTime, type SessionTimes } from "./evidence-time.js";
 
 export interface MemoryQuery {
   project: string | null;   // cwd project slug
@@ -8,6 +9,10 @@ export interface MemoryQuery {
   now: string;              // ISO date for validTo comparison
   files?: string[];         // optional file paths in play
   commits?: string[];       // optional commit shas in play
+  /** Spool observation times. When given, recency uses the write time capped
+   *  at the verified observation time, so a late import of an old observation
+   *  does not rank as recent. Absent → recency uses updatedAt as before. */
+  sessionTimes?: SessionTimes;
 }
 
 export interface ScoredMemory {
@@ -265,8 +270,9 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
     const commitHit = asArray(e.sourceCommits).filter((c) => qc.has(c)).length;
     if (commitHit > 0) { score += commitHit * 3; why.push(`commit×${commitHit}`); }
 
-    // recency: newer updatedAt scores a little higher (string ISO compare is monotone)
-    score += recencyBoost(e.updatedAt, q.now);
+    // recency: a newer time signal scores a little higher. The signal is
+    // updatedAt, capped at the verified observation time when spool times are given.
+    score += recencyBoost(q.sessionTimes ? rankingTime(e, q.sessionTimes) : epochMs(e.updatedAt), q.now);
 
     // importance + prior usefulness.
     // Coerce optional numerics: an index written by the live write path can
@@ -297,8 +303,9 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
   return out;
 }
 
-function recencyBoost(updatedAt: string, now: string): number {
-  const days = (Date.parse(now) - Date.parse(updatedAt)) / 86400000;
+function recencyBoost(stampMs: number | null, now: string): number {
+  if (stampMs === null) return 0;
+  const days = (Date.parse(now) - stampMs) / 86400000;
   if (!isFinite(days)) return 0;
   if (days <= 7) return 2;
   if (days <= 30) return 1;

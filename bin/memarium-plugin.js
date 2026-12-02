@@ -2941,7 +2941,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
        * @param {(string | Function)} text - string to add, or a function returning a string
        * @return {Command} `this` command for chaining
        */
-      addHelpText(position, text) {
+      addHelpText(position, text2) {
         const allowedValues = ["beforeAll", "before", "after", "afterAll"];
         if (!allowedValues.includes(position)) {
           throw new Error(`Unexpected value for position to addHelpText.
@@ -2950,10 +2950,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
         const helpEvent = `${position}Help`;
         this.on(helpEvent, (context) => {
           let helpStr;
-          if (typeof text === "function") {
-            helpStr = text({ error: context.error, command: context.command });
+          if (typeof text2 === "function") {
+            helpStr = text2({ error: context.error, command: context.command });
           } else {
-            helpStr = text;
+            helpStr = text2;
           }
           if (helpStr) {
             context.write(`${helpStr}
@@ -7729,10 +7729,10 @@ function resolveMemoryView(repoPath, overlayRoot = aggregatedOverlayPath()) {
     overlayPresent
   };
 }
-function resolveEntryAbsPath(view, id) {
-  const e = view.entries[id];
+function resolveEntryAbsPath(view2, id) {
+  const e = view2.entries[id];
   if (!e) return null;
-  const root = view.sources[id] === "overlay" && view.roots.overlay ? view.roots.overlay : view.roots.local;
+  const root = view2.sources[id] === "overlay" && view2.roots.overlay ? view2.roots.overlay : view2.roots.local;
   return join11(root, e.path);
 }
 var init_source_resolver = __esm({
@@ -7763,8 +7763,8 @@ function buildStatusPayload(cwd = process.cwd()) {
   const pendingByProject = lp.projects.filter((p2) => p2.pendingSessions > 0).map((p2) => ({ project: p2.project, pending: p2.pendingSessions }));
   const localIdx = loadMemoryIndex(cfg.repoPath);
   const localMem = Object.keys(localIdx.entries).length;
-  const view = resolveMemoryView(cfg.repoPath);
-  const siblingOnly = Object.keys(view.entries).filter((id) => !(id in localIdx.entries)).length;
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const siblingOnly = Object.keys(view2.entries).filter((id) => !(id in localIdx.entries)).length;
   return {
     sessions: {
       total,
@@ -7779,9 +7779,9 @@ function buildStatusPayload(cwd = process.cwd()) {
       qa: Object.keys(loadQaIndex(cfg.repoPath).entries).length
     },
     crossDevice: {
-      overlayPresent: view.overlayPresent,
-      overlayPath: view.roots.overlay,
-      memory: { local: localMem, merged: Object.keys(view.entries).length, siblingOnly }
+      overlayPresent: view2.overlayPresent,
+      overlayPath: view2.roots.overlay,
+      memory: { local: localMem, merged: Object.keys(view2.entries).length, siblingOnly }
     },
     pendingByProject,
     meta: { sessionRepoPath: cfg.repoPath }
@@ -9341,8 +9341,8 @@ function callTaskParser(parser4, streams) {
   return parser4(streams.stdOut, streams.stdErr);
 }
 function parseStringResponse(result, parsers12, texts, trim = true) {
-  asArray(texts).forEach((text) => {
-    for (let lines = toLinesWithContent(text, trim), i2 = 0, max = lines.length; i2 < max; i2++) {
+  asArray(texts).forEach((text2) => {
+    for (let lines = toLinesWithContent(text2, trim), i2 = 0, max = lines.length; i2 < max; i2++) {
       const line3 = (offset = 0) => {
         if (i2 + offset >= max) {
           return;
@@ -9392,10 +9392,10 @@ function checkIsBareRepoTask() {
 function isNotRepoMessage(error) {
   return /(Not a git repository|Kein Git-Repository)/i.test(String(error));
 }
-function cleanSummaryParser(dryRun, text) {
+function cleanSummaryParser(dryRun, text2) {
   const summary = new CleanResponse(dryRun);
   const regexp = dryRun ? dryRunRemovalRegexp : removalRegexp;
-  toLinesWithContent(text).forEach((line3) => {
+  toLinesWithContent(text2).forEach((line3) => {
     const removed = line3.replace(regexp, "");
     summary.paths.push(removed);
     (isFolderRegexp.test(removed) ? summary.folders : summary.files).push(removed);
@@ -9422,8 +9422,8 @@ function straightThroughStringTask(commands, trimmed2 = false) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return trimmed2 ? String(text).trim() : text;
+    parser(text2) {
+      return trimmed2 ? String(text2).trim() : text2;
     }
   };
 }
@@ -9461,8 +9461,8 @@ function cleanTask(mode, customArgs) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return cleanSummaryParser(mode === "n", text);
+    parser(text2) {
+      return cleanSummaryParser(mode === "n", text2);
     }
   };
 }
@@ -9499,18 +9499,18 @@ function isInteractiveMode(option) {
   }
   return option === "--interactive";
 }
-function configListParser(text) {
+function configListParser(text2) {
   const config = new ConfigList();
-  for (const item of configParser(text)) {
+  for (const item of configParser(text2)) {
     config.addValue(item.file, String(item.key), item.value);
   }
   return config;
 }
-function configGetParser(text, key) {
+function configGetParser(text2, key) {
   let value = null;
   const values = [];
   const scopes = /* @__PURE__ */ new Map();
-  for (const item of configParser(text, key)) {
+  for (const item of configParser(text2, key)) {
     if (item.key !== key) {
       continue;
     }
@@ -9531,8 +9531,8 @@ function configGetParser(text, key) {
 function configFilePath(filePath) {
   return filePath.replace(/^(file):/, "");
 }
-function* configParser(text, requestedKey = null) {
-  const lines = text.split("\0");
+function* configParser(text2, requestedKey = null) {
+  const lines = text2.split("\0");
   for (let i2 = 0, max = lines.length - 1; i2 < max; ) {
     const file = configFilePath(lines[i2++]);
     let value = lines[i2++];
@@ -9560,8 +9560,8 @@ function addConfigTask(key, value, append2, scope) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return text;
+    parser(text2) {
+      return text2;
     }
   };
 }
@@ -9573,8 +9573,8 @@ function getConfigTask(key, scope) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return configGetParser(text, key);
+    parser(text2) {
+      return configGetParser(text2, key);
     }
   };
 }
@@ -9586,8 +9586,8 @@ function listConfigTask(scope) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return configListParser(text);
+    parser(text2) {
+      return configListParser(text2);
     }
   };
 }
@@ -9933,8 +9933,8 @@ function hashObjectTask(filePath, write) {
   }
   return straightThroughStringTask(commands, true);
 }
-function parseInit(bare, path, text) {
-  const response = String(text).trim();
+function parseInit(bare, path, text2) {
+  const response = String(text2).trim();
   let result;
   if (result = initResponseRegex.exec(response)) {
     return new InitSummary(bare, path, false, result[1]);
@@ -9964,8 +9964,8 @@ function initTask(bare = false, path, customArgs) {
   return {
     commands,
     format: "utf-8",
-    parser(text) {
-      return parseInit(commands.includes("--bare"), path, text);
+    parser(text2) {
+      return parseInit(commands.includes("--bare"), path, text2);
     }
   };
 }
@@ -10267,8 +10267,8 @@ function statusTask(customArgs) {
   return {
     format: "utf-8",
     commands,
-    parser(text) {
-      return parseStatusSummary(text);
+    parser(text2) {
+      return parseStatusSummary(text2);
     }
   };
 }
@@ -10510,14 +10510,14 @@ function pullTask(remote, branch, customArgs) {
     }
   };
 }
-function parseGetRemotes(text) {
+function parseGetRemotes(text2) {
   const remotes = {};
-  forEach(text, ([name]) => remotes[name] = { name });
+  forEach(text2, ([name]) => remotes[name] = { name });
   return Object.values(remotes);
 }
-function parseGetRemotesVerbose(text) {
+function parseGetRemotesVerbose(text2) {
   const remotes = {};
-  forEach(text, ([name, url, purpose]) => {
+  forEach(text2, ([name, url, purpose]) => {
     if (!Object.hasOwn(remotes, name)) {
       remotes[name] = {
         name,
@@ -10530,8 +10530,8 @@ function parseGetRemotesVerbose(text) {
   });
   return Object.values(remotes);
 }
-function forEach(text, handler) {
-  forEachLineWithContent(text, (line3) => handler(line3.split(/\s+/)));
+function forEach(text2, handler) {
+  forEachLineWithContent(text2, (line3) => handler(line3.split(/\s+/)));
 }
 function addRemoteTask(remoteName, remoteRepo, customArgs) {
   return straightThroughStringTask(["remote", "add", ...customArgs, remoteName, remoteRepo]);
@@ -10619,8 +10619,8 @@ function tagListTask(customArgs = []) {
   return {
     format: "utf-8",
     commands: ["tag", "-l", ...customArgs],
-    parser(text) {
-      return parseTagList(text, hasCustomSort);
+    parser(text2) {
+      return parseTagList(text2, hasCustomSort);
     }
   };
 }
@@ -11236,8 +11236,8 @@ var init_esm = __esm({
           }
           fail(error);
         };
-        parser = (text) => {
-          return text.trim() === "true";
+        parser = (text2) => {
+          return text2.trim() === "true";
         };
       }
     });
@@ -12165,8 +12165,8 @@ var init_esm = __esm({
         init_utils();
         init_parse_remote_objects();
         parsers2 = [
-          new RemoteLineParser(/^remote:\s*(.+)$/, (result, [text]) => {
-            result.remoteMessages.all.push(text.trim());
+          new RemoteLineParser(/^remote:\s*(.+)$/, (result, [text2]) => {
+            result.remoteMessages.all.push(text2.trim());
             return false;
           }),
           ...remoteMessagesObjectParsers,
@@ -12511,8 +12511,8 @@ var init_esm = __esm({
             }
           ]
         ]);
-        parseStatusSummary = function(text) {
-          const lines = text.split(NULL);
+        parseStatusSummary = function(text2) {
+          const lines = text2.split(NULL);
           const status = new StatusSummary();
           for (let i2 = 0, l = lines.length; i2 < l; ) {
             let line3 = lines[i2++].trim();
@@ -12893,8 +12893,8 @@ var init_esm = __esm({
     init_CheckIgnore = __esm2({
       "src/lib/responses/CheckIgnore.ts"() {
         "use strict";
-        parseCheckIgnore = (text) => {
-          return text.split(/\n/g).map(toPath).filter(Boolean);
+        parseCheckIgnore = (text2) => {
+          return text2.split(/\n/g).map(toPath).filter(Boolean);
         };
       }
     });
@@ -14263,7 +14263,7 @@ function expandHome(p2) {
   return p2;
 }
 function pushWithProgress(cwd, branch) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     const errBuf = [];
     let bufLen = 0;
     const p2 = spawn2(
@@ -14281,10 +14281,10 @@ function pushWithProgress(cwd, branch) {
         if (drop) bufLen -= drop.length;
       }
     });
-    p2.on("error", () => resolve12({ ok: false, secretBlocked: false, stderrTail: errBuf.join("") }));
+    p2.on("error", () => resolve13({ ok: false, secretBlocked: false, stderrTail: errBuf.join("") }));
     p2.on("close", (code) => {
       const tail = errBuf.join("");
-      resolve12({
+      resolve13({
         ok: code === 0,
         secretBlocked: code !== 0 && SECRET_BLOCK_RE.test(tail),
         stderrTail: tail.slice(-4096)
@@ -14665,10 +14665,10 @@ var init_render = __esm({
 });
 
 // src/memory/leak-scan.ts
-function scanLeaks(text) {
+function scanLeaks(text2) {
   const hits = [];
   for (const p2 of PATTERNS) {
-    const m = p2.re.exec(text);
+    const m = p2.re.exec(text2);
     if (m) {
       const sample = p2.kind === "secret" ? "[redacted]" : m[0].slice(0, 60);
       hits.push({ kind: p2.kind, severity: p2.severity, sample });
@@ -14829,13 +14829,13 @@ function missingRewriteField(entry) {
   }
   if (!isSafePathSegment(e.project ?? "_global")) return "unsafe project segment";
   if (!isWritableMemoryId(e.id)) return "unsafe id";
-  let canonical;
+  let canonical2;
   try {
-    canonical = canonicalMemoryPath(entry);
+    canonical2 = canonicalMemoryPath(entry);
   } catch {
     return "unsafe canonical path";
   }
-  const segs = canonical.split("/");
+  const segs = canonical2.split("/");
   if (segs.length < 2 || segs[0] !== "memory" || segs.some((s) => s === "" || s === "." || s === "..")) {
     return "unsafe canonical path";
   }
@@ -14846,31 +14846,31 @@ function describeRewriteDefect(defect) {
 }
 function assertWritableMemoryTarget(repoPath, entry) {
   const memRoot = resolve2(join15(repoPath, "memory"));
-  const canonical = canonicalMemoryPath(entry);
-  const abs = resolve2(join15(repoPath, canonical));
+  const canonical2 = canonicalMemoryPath(entry);
+  const abs = resolve2(join15(repoPath, canonical2));
   if (abs !== memRoot && !abs.startsWith(memRoot + sep2)) {
-    throw new Error(`memory write: refusing to write outside memory/: ${canonical}`);
+    throw new Error(`memory write: refusing to write outside memory/: ${canonical2}`);
   }
   assertNoSymlinkedComponent(repoPath, abs, "memory write");
-  return canonical;
+  return canonical2;
 }
 function writeMemoryEntryFile(repoPath, entry) {
   normalizeMemoryEntryForWrite(entry);
-  const canonical = assertWritableMemoryTarget(repoPath, entry);
-  const abs = resolve2(join15(repoPath, canonical));
+  const canonical2 = assertWritableMemoryTarget(repoPath, entry);
+  const abs = resolve2(join15(repoPath, canonical2));
   const body = readMemoryBody(abs, { id: entry.id, type: entry.type });
-  entry.path = canonical;
+  entry.path = canonical2;
   mkdirSync8(dirname5(abs), { recursive: true });
   writeFileSync8(abs, renderMemoryMarkdown(entry, body));
 }
 function assertMemoryBodyRecoverable(repoPath, entry) {
-  const canonical = assertWritableMemoryTarget(repoPath, entry);
-  readMemoryBody(resolve2(join15(repoPath, canonical)), { id: entry.id, type: entry.type });
+  const canonical2 = assertWritableMemoryTarget(repoPath, entry);
+  readMemoryBody(resolve2(join15(repoPath, canonical2)), { id: entry.id, type: entry.type });
 }
 function snapshotMemoryEntryFile(repoPath, entry) {
-  const canonical = assertWritableMemoryTarget(repoPath, entry);
-  const abs = resolve2(join15(repoPath, canonical));
-  return { abs, canonical, bytes: existsSync11(abs) ? readFileSync9(abs) : null };
+  const canonical2 = assertWritableMemoryTarget(repoPath, entry);
+  const abs = resolve2(join15(repoPath, canonical2));
+  return { abs, canonical: canonical2, bytes: existsSync11(abs) ? readFileSync9(abs) : null };
 }
 function restoreMemoryEntryFiles(snaps) {
   const failed = [];
@@ -14907,34 +14907,43 @@ function setFrontmatterField(md, key, value) {
 ${key}: ${value}`;
   return `${open}${patched}${close}${md.slice(whole.length)}`;
 }
-function applyMemoryItems(repoPath, items) {
-  const idx = loadMemoryIndex(repoPath);
+function assertNoMergedLeak(live, items, label, overlay = {}) {
+  const files = (e) => e && Array.isArray(e.sourceFiles) ? e.sourceFiles : [];
   assertNoBlockingLeak(
     items.map(({ entry, body }) => {
-      const prior = idx.entries[entry.id];
-      const priorFiles = prior && Array.isArray(prior.sourceFiles) ? prior.sourceFiles : [];
       const ownFiles = Array.isArray(entry.sourceFiles) ? entry.sourceFiles : [];
       return {
-        entry: { id: entry.id, title: entry.title, summary: entry.summary, entities: entry.entities, sourceFiles: [...ownFiles, ...priorFiles] },
+        entry: {
+          id: entry.id,
+          title: entry.title,
+          summary: entry.summary,
+          entities: entry.entities,
+          sourceFiles: [...ownFiles, ...files(live[entry.id]), ...files(overlay[entry.id])]
+        },
         body
       };
     }),
-    "memory-apply"
+    label
   );
+}
+function applyMemoryItems(repoPath, items, opts = {}) {
+  const idx = loadMemoryIndex(repoPath);
+  const overlay = opts.overlay ?? {};
+  assertNoMergedLeak(idx.entries, items, "memory-apply", overlay);
   const memRoot = resolve2(join15(repoPath, "memory"));
   const willExist = { ...idx.entries };
   const planned = [];
   for (const { entry, body } of items) {
     normalizeMemoryEntryForWrite(entry);
-    const canonical = canonicalMemoryPath(entry);
-    if (entry.path && normalizeRel(entry.path) !== canonical) {
+    const canonical2 = canonicalMemoryPath(entry);
+    if (entry.path && normalizeRel(entry.path) !== canonical2) {
       throw new Error(
-        `memory apply: entry.path "${entry.path}" does not match canonical path for ${entry.id} ("${canonical}")`
+        `memory apply: entry.path "${entry.path}" does not match canonical path for ${entry.id} ("${canonical2}")`
       );
     }
-    const abs = resolve2(join15(repoPath, canonical));
+    const abs = resolve2(join15(repoPath, canonical2));
     if (abs !== memRoot && !abs.startsWith(memRoot + sep2)) {
-      throw new Error(`memory apply: refusing to write outside memory/: ${canonical}`);
+      throw new Error(`memory apply: refusing to write outside memory/: ${canonical2}`);
     }
     assertNoSymlinkedComponent(repoPath, abs, "memory apply");
     let supersede = null;
@@ -14949,7 +14958,7 @@ function applyMemoryItems(repoPath, items) {
       }
       supersede = { targetId: sup, mdPath, target };
     }
-    planned.push({ entry, body, canonical, abs, supersede });
+    planned.push({ entry, body, canonical: canonical2, abs, supersede });
     willExist[entry.id] = entry;
   }
   const snapshots = [];
@@ -14967,8 +14976,8 @@ function applyMemoryItems(repoPath, items) {
   let written = 0, superseded = 0;
   const paths = [];
   try {
-    for (const { entry, body, canonical, abs, supersede } of planned) {
-      entry.path = canonical;
+    for (const { entry, body, canonical: canonical2, abs, supersede } of planned) {
+      entry.path = canonical2;
       if (typeof entry.accessCount !== "number" || !isFinite(entry.accessCount)) entry.accessCount = 0;
       if (entry.lastAccess === void 0) entry.lastAccess = null;
       const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
@@ -15012,6 +15021,16 @@ function applyMemoryItems(repoPath, items) {
         entry.sourceFiles = uni(entry.sourceFiles, prior.sourceFiles);
         entry.sourceCommits = uni(entry.sourceCommits, prior.sourceCommits);
       }
+      const remote = overlay[entry.id];
+      if (remote) {
+        const uni = (next, prev) => Array.from(/* @__PURE__ */ new Set([...Array.isArray(prev) ? prev : [], ...next]));
+        entry.sourceSessions = uni(entry.sourceSessions, remote.sourceSessions);
+        entry.sourceFiles = uni(entry.sourceFiles, remote.sourceFiles);
+        entry.sourceCommits = uni(entry.sourceCommits, remote.sourceCommits);
+        const remoteDay = calendarDate(remote.updatedAt);
+        const ownDay = calendarDate(entry.updatedAt);
+        if (remoteDay !== null && (ownDay === null || ownDay < remoteDay)) entry.updatedAt = String(remote.updatedAt);
+      }
       if (supersede) {
         const target = idx.entries[supersede.targetId];
         const patchMd = (fields) => {
@@ -15043,7 +15062,7 @@ function applyMemoryItems(repoPath, items) {
       writeFileSync8(abs, renderMemoryMarkdown(entry, body));
       upsertMemory(idx, entry);
       written++;
-      paths.push(canonical);
+      paths.push(canonical2);
     }
   } catch (err) {
     rollbackMemoryWrites("applyMemoryItems: a .md write failed mid-batch", snapshots, err);
@@ -15092,27 +15111,456 @@ var init_apply = __esm({
   }
 });
 
+// src/memory/known-sessions.ts
+function loadKnownSessions(repoPath) {
+  try {
+    const spool = loadIndex(repoPath);
+    const pairs = Object.entries(spool.entries);
+    const wellFormed = pairs.length > 0 && pairs.every(([key, ent]) => {
+      const e2 = ent;
+      return typeof e2.sessionId === "string" && e2.sessionId.length > 0 && typeof e2.tool === "string" && KNOWN_TOOLS.has(e2.tool) && key === `${e2.tool}:${e2.sessionId}`;
+    });
+    return wellFormed ? new Set(pairs.map(([, ent]) => ent.sessionId)) : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function isKnownSession(sourceSession, known) {
+  if (typeof sourceSession !== "string" || sourceSession.length === 0) return false;
+  if (known.has(sourceSession)) return true;
+  if (sourceSession.length < SESSION_ID_PREFIX_MIN) return false;
+  for (const k2 of known) {
+    if (k2.length < SESSION_ID_PREFIX_MIN) continue;
+    if (k2.startsWith(sourceSession) || sourceSession.startsWith(k2)) return true;
+  }
+  return false;
+}
+function isStaleProvenance(sourceSessions, known) {
+  return !sourceSessions.some((s) => isKnownSession(s, known));
+}
+var KNOWN_TOOLS, SESSION_ID_PREFIX_MIN;
+var init_known_sessions = __esm({
+  "src/memory/known-sessions.ts"() {
+    "use strict";
+    init_index_store();
+    KNOWN_TOOLS = /* @__PURE__ */ new Set(["claude", "copilot", "codex"]);
+    SESSION_ID_PREFIX_MIN = 8;
+  }
+});
+
+// src/memory/evidence-time.ts
+import { createHash } from "node:crypto";
+import { existsSync as existsSync12, readFileSync as readFileSync10 } from "node:fs";
+import { join as join16, resolve as resolve3 } from "node:path";
+function plausible(t2, nowMs) {
+  return t2 !== null && t2 >= MIN_PLAUSIBLE_MS && t2 <= nowMs + FUTURE_SLACK_MS ? t2 : null;
+}
+function candidateAt(row) {
+  return row.local !== void 0 ? row.local : row.remote ?? null;
+}
+function readRows(read) {
+  try {
+    const parsed = read();
+    if (!parsed || parsed.version !== 1 || typeof parsed.entries !== "object" || parsed.entries === null) return {};
+    return parsed.entries;
+  } catch {
+    return {};
+  }
+}
+function loadSessionTimes(repoPath, opts = {}) {
+  const nowMs = opts.nowMs ?? Date.now();
+  const times = new SessionTimes();
+  const ingest = (rows, origin) => {
+    for (const [key, row] of Object.entries(rows)) {
+      if (!row || typeof row !== "object") continue;
+      const r2 = row;
+      if (typeof r2.sessionId !== "string" || r2.sessionId.length === 0) continue;
+      if (typeof r2.tool !== "string" || !KNOWN_TOOLS.has(r2.tool) || key !== `${r2.tool}:${r2.sessionId}`) continue;
+      times.add({
+        key,
+        sessionId: r2.sessionId,
+        shortId: typeof r2.shortId === "string" && r2.shortId.length > 0 ? r2.shortId : null,
+        project: typeof r2.project === "string" && r2.project ? r2.project : null,
+        at: plausible(epochMs(r2.endedAt), nowMs) ?? plausible(epochMs(r2.startedAt), nowMs)
+      }, origin);
+    }
+  };
+  ingest(readRows(() => loadIndex(repoPath)), "local");
+  const overlay = opts.overlayRoot === void 0 ? aggregatedOverlayPath() : opts.overlayRoot;
+  if (overlay && resolve3(overlay) !== resolve3(repoPath)) {
+    const file = join16(overlay, AGGREGATED_SESSION_INDEX_REL);
+    if (existsSync12(file)) ingest(readRows(() => JSON.parse(readFileSync10(file, "utf8"))), "aggregated");
+  }
+  return times;
+}
+function effectiveScope(e) {
+  return realIdent(e.scope) ?? deriveMemoryIdentity({ id: typeof e.id === "string" ? e.id : "", project: e.project ?? null }).scope;
+}
+function entryProject(e) {
+  if (!e) return null;
+  const project = realIdent(e.project);
+  if (project !== null) return project === "_global" ? null : project;
+  const scope = effectiveScope({ id: e.id ?? "", project: e.project ?? null, scope: e.scope });
+  return scope.startsWith("project:") && scope.length > "project:".length ? scope.slice("project:".length) : null;
+}
+function evidenceOf(entry, times, use = "fact") {
+  const project = entryProject(entry);
+  let observedAt = null;
+  const sessions = [];
+  const unverifiedSessions = [];
+  for (const s of cited(entry)) {
+    const row = times.resolve(s, project);
+    const at = row ? use === "candidate" ? candidateAt(row) : row.at : null;
+    if (at === null) {
+      unverifiedSessions.push(s);
+      continue;
+    }
+    sessions.push(s);
+    observedAt = observedAt === null ? at : Math.max(observedAt, at);
+  }
+  return { observedAt, sessions, unverifiedSessions, complete: sessions.length > 0 && unverifiedSessions.length === 0 };
+}
+function rankingTime(entry, times) {
+  const written = epochMs(entry.updatedAt);
+  const ev = evidenceOf(entry, times);
+  if (!ev.complete || ev.observedAt === null) return written;
+  return written === null ? ev.observedAt : Math.min(written, ev.observedAt);
+}
+function view(e) {
+  return {
+    observedAt: e.observedAt === null ? null : new Date(e.observedAt).toISOString(),
+    sessions: e.sessions,
+    unverifiedSessions: e.unverifiedSessions
+  };
+}
+function newEvidence(item, target, times) {
+  const tProject = entryProject(target);
+  const iProject = entryProject(item);
+  const targetRaw = new Set(cited(target));
+  const targetKeys = /* @__PURE__ */ new Set();
+  for (const s of targetRaw) {
+    const r2 = times.resolve(s, tProject);
+    if (r2) targetKeys.add(r2.key);
+  }
+  const fresh = cited(item).filter((s) => {
+    if (targetRaw.has(s)) return false;
+    const r2 = times.resolve(s, iProject);
+    return !(r2 && targetKeys.has(r2.key));
+  });
+  return evidenceOf({ id: item.id, sourceSessions: fresh, project: item.project, scope: item.scope }, times, "candidate");
+}
+function carriesReceipts(item, target, times) {
+  const theirs = cited(target);
+  if (theirs.length === 0) return false;
+  const ours = new Set(cited(item));
+  const iProject = entryProject(item);
+  const ourKeys = /* @__PURE__ */ new Set();
+  for (const s of ours) {
+    const r2 = times.resolve(s, iProject);
+    if (r2) ourKeys.add(r2.key);
+  }
+  const tProject = entryProject(target);
+  return theirs.every((s) => {
+    if (ours.has(s)) return true;
+    const r2 = times.resolve(s, tProject);
+    return !!r2 && ourKeys.has(r2.key);
+  });
+}
+function compareEvidence(fresh, target) {
+  if (!target.complete || target.observedAt === null) return "unverified-target";
+  if (fresh.observedAt === null) return "no-new-evidence";
+  return fresh.observedAt > target.observedAt ? "newer" : "not-newer";
+}
+function isCurrent(e) {
+  return e.status !== "superseded" && e.status !== "archived";
+}
+function claimChanged(prior, priorBody, entry, body) {
+  if (priorBody === null) return true;
+  return text(prior.title) !== text(entry.title) || text(prior.summary) !== text(entry.summary) || text(priorBody) !== text(body) || day(prior.validFrom) !== day(entry.validFrom) || day(prior.validTo) !== day(entry.validTo) || authoredStatus(prior.status) !== authoredStatus(entry.status);
+}
+function factVersion(entry, body) {
+  if (!entry) return "absent";
+  const canon = JSON.stringify([
+    entry.id,
+    entry.type,
+    entry.scope,
+    entry.project ?? null,
+    text(entry.title),
+    text(entry.summary),
+    String(entry.status),
+    day(entry.validFrom),
+    day(entry.validTo),
+    entry.supersedes ?? null,
+    [...cited(entry)].sort(),
+    body === null ? null : text(body)
+  ]);
+  return createHash("sha256").update(canon).digest("hex").slice(0, 12);
+}
+function readStoredBody(root, entry) {
+  try {
+    const abs = join16(root, canonicalMemoryPath(entry));
+    assertNoSymlinkedComponent(root, abs, "evidence-time");
+    const md = readFileSync10(abs, "utf8").replace(/\r\n/g, "\n");
+    const fm = md.match(/^---\n[\s\S]*?\n---\n?/);
+    if (!fm) return null;
+    return md.slice(fm[0].length).replace(/^\n+/, "").replace(/^# [^\n]*\n?/, "");
+  } catch {
+    return null;
+  }
+}
+function effectiveEntry(entry, prior, overlayCopy) {
+  const e = { ...entry };
+  if (prior && prior.status === "archived") e.status = "archived";
+  else if (e.status !== "active" && e.status !== "superseded" && e.status !== "pinned") e.status = "active";
+  const uni = (next, ...prev) => Array.from(/* @__PURE__ */ new Set([
+    ...prev.flatMap((p2) => Array.isArray(p2) ? p2 : []),
+    ...Array.isArray(next) ? next : []
+  ]));
+  e.sourceSessions = uni(e.sourceSessions, prior?.sourceSessions, overlayCopy?.sourceSessions);
+  e.sourceFiles = uni(e.sourceFiles, prior?.sourceFiles, overlayCopy?.sourceFiles);
+  e.sourceCommits = uni(e.sourceCommits, prior?.sourceCommits, overlayCopy?.sourceCommits);
+  return e;
+}
+function keepsEvidence(item, target, times) {
+  return carriesReceipts(item, target, times) || cited(item).length === 0 && cited(target).length === 0;
+}
+function checkTimeOrder(items, state) {
+  const local = { ...state.local };
+  const seen = { ...state.view };
+  const source = { ...state.sources ?? {} };
+  const sourceOf = (id) => source[id] ?? (state.local[id] ? "local" : "overlay");
+  const batchBodies = /* @__PURE__ */ new Map();
+  const bodyOf = (id, e) => batchBodies.has(id) ? batchBodies.get(id) : state.readBody(id, e);
+  const out = [];
+  items.forEach((it, index) => {
+    const entry = it?.entry;
+    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || entry.id === "") return;
+    const body = typeof it.body === "string" ? it.body : "";
+    const verdict = (targetId, kind, target, sameValue) => {
+      const fresh = newEvidence(entry, target, state.times);
+      const targetEv = evidenceOf(target, state.times);
+      const order = compareEvidence(fresh, targetEv);
+      out.push({
+        index,
+        itemId: entry.id,
+        targetId,
+        kind,
+        ...sameValue ? { sameValue } : {},
+        order,
+        blocked: order !== "newer",
+        item: view(fresh),
+        target: view(targetEv)
+      });
+    };
+    const sup = supersedesId(entry);
+    const supTarget = sup && sup !== entry.id ? seen[sup] : void 0;
+    if (sup && supTarget && isCurrent(supTarget)) {
+      const changed = claimChanged(supTarget, bodyOf(sup, supTarget), entry, body) || effectiveScope(entry) !== effectiveScope(supTarget) || entryProject(entry) !== entryProject(supTarget);
+      if (changed) verdict(sup, "supersede", supTarget, false);
+      else if (!keepsEvidence(entry, supTarget, state.times)) verdict(sup, "supersede", supTarget, true);
+    }
+    const prior = seen[entry.id];
+    if (prior && isCurrent(prior) && claimChanged(prior, bodyOf(entry.id, prior), entry, body)) verdict(entry.id, "rewrite", prior, false);
+    const eff = effectiveEntry(entry, local[entry.id], state.overlay?.[entry.id]);
+    local[entry.id] = eff;
+    seen[entry.id] = eff;
+    source[entry.id] = "local";
+    batchBodies.set(entry.id, body);
+    if (sup && sup !== entry.id && local[sup] && local[sup].status !== "archived") {
+      const flipped = { ...local[sup], status: "superseded" };
+      local[sup] = flipped;
+      if (sourceOf(sup) === "local") seen[sup] = flipped;
+    }
+  });
+  return out;
+}
+function checkOverlaySupersedes(items, state) {
+  const source = { ...state.sources ?? {} };
+  const sourceOf = (id) => source[id] ?? (state.local[id] ? "local" : "overlay");
+  const out = [];
+  items.forEach((it, index) => {
+    const entry = it?.entry;
+    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || entry.id === "") return;
+    const sup = supersedesId(entry);
+    const target = sup && sup !== entry.id ? state.view[sup] : void 0;
+    if (sup && target && isCurrent(target) && sourceOf(sup) === "overlay") out.push({ index, itemId: entry.id, targetId: sup });
+    source[entry.id] = "local";
+  });
+  return out;
+}
+function describeOverlaySupersede(v) {
+  return `[item ${v.index}] "${v.itemId}" supersedes "${v.targetId}", which readers see from another device's memory: a write here cannot retire that copy, so both values would stay current \u2014 write the change under the same id "${v.targetId}" instead (the local copy then replaces the one readers see)`;
+}
+function affectedRows(entry) {
+  const ids = /* @__PURE__ */ new Set([entry.id]);
+  const sup = supersedesId(entry);
+  if (sup) ids.add(sup);
+  return [...ids].sort();
+}
+function rowVersions(state, entry) {
+  return Object.fromEntries(affectedRows(entry).map((id) => {
+    const e = state.view[id];
+    return [id, factVersion(e, e ? state.readBody(id, e) : null)];
+  }));
+}
+function combinedVersion(rows) {
+  const canon = JSON.stringify(Object.keys(rows).sort().map((k2) => [k2, rows[k2]]));
+  return createHash("sha256").update(canon).digest("hex").slice(0, 12);
+}
+function describeBlocked(v) {
+  const at = typeof v.index === "number" ? `[item ${v.index}] ` : "";
+  const what = v.kind === "supersede" ? `"${v.itemId}" superseding "${v.targetId}"${v.sameValue ? " with the same value" : ""}` : `"${v.itemId}" changing its current value in place`;
+  const why = v.sameValue ? `it neither carries the current fact's receipts nor cites newer evidence, so the fact's evidence time would move backwards (${REASON[v.order]})` : REASON[v.order];
+  return `${at}${what}: ${why} \u2014 new evidence ${when(v.item)}; current fact ${when(v.target)}`;
+}
+function loadFactState(repoPath, overlayRoot = aggregatedOverlayPath()) {
+  const merged = resolveMemoryView(repoPath, overlayRoot);
+  const overlay = merged.roots.overlay;
+  return {
+    local: loadMemoryIndex(repoPath).entries,
+    view: merged.entries,
+    sources: merged.sources,
+    overlay: overlay ? loadMemoryIndex(overlay).entries : {},
+    times: loadSessionTimes(repoPath, { overlayRoot }),
+    readBody: (id, e) => readStoredBody(merged.sources[id] === "overlay" && overlay ? overlay : repoPath, e)
+  };
+}
+var AGGREGATED_SESSION_INDEX_REL, MIN_PLAUSIBLE_MS, FUTURE_SLACK_MS, push, SessionTimes, realIdent, cited, text, day, authoredStatus, when, REASON;
+var init_evidence_time = __esm({
+  "src/memory/evidence-time.ts"() {
+    "use strict";
+    init_index_store();
+    init_repo_data_dir();
+    init_path_guard();
+    init_dates();
+    init_gate();
+    init_known_sessions();
+    init_index_store2();
+    init_source_resolver();
+    AGGREGATED_SESSION_INDEX_REL = `${REPO_DATA_DIR}/index.aggregated.json`;
+    MIN_PLAUSIBLE_MS = Date.UTC(2e3, 0, 1);
+    FUTURE_SLACK_MS = 24 * 3600 * 1e3;
+    push = (m, k2, r2) => {
+      const list = m.get(k2);
+      if (list) list.push(r2);
+      else m.set(k2, [r2]);
+    };
+    SessionTimes = class {
+      byKey = /* @__PURE__ */ new Map();
+      byId = /* @__PURE__ */ new Map();
+      byShort = /* @__PURE__ */ new Map();
+      memo = /* @__PURE__ */ new Map();
+      /** Lookups that had to scan every session (exposed for tests). */
+      scans = 0;
+      add(row, origin = "local") {
+        this.memo.clear();
+        const had = this.byKey.get(row.key);
+        if (had) {
+          if (origin === "local") had.local = row.at;
+          else had.remote = row.at;
+          if (row.at !== null && (had.at === null || row.at > had.at)) had.at = row.at;
+          if (had.project === null && row.project !== null) had.project = row.project;
+          if (had.shortId === null && row.shortId !== null) {
+            had.shortId = row.shortId;
+            push(this.byShort, row.shortId, had);
+          }
+          return;
+        }
+        const r2 = { ...row, ...origin === "local" ? { local: row.at } : { remote: row.at } };
+        this.byKey.set(r2.key, r2);
+        push(this.byId, r2.sessionId, r2);
+        if (r2.shortId) push(this.byShort, r2.shortId, r2);
+      }
+      get size() {
+        return this.byKey.size;
+      }
+      /** Rows a cited id may name: its exact sessionId; otherwise every row whose
+       *  recorded shortId equals it, plus — for an id of at least
+       *  SESSION_ID_PREFIX_MIN chars — every sessionId in a prefix relation. */
+      candidates(id) {
+        const hit = this.memo.get(id);
+        if (hit) return hit;
+        let rows = this.byId.get(id) ?? [];
+        if (rows.length === 0) {
+          const found = new Set(this.byShort.get(id) ?? []);
+          if (id.length >= SESSION_ID_PREFIX_MIN) {
+            this.scans++;
+            for (const [sid, list] of this.byId) {
+              if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) for (const r2 of list) found.add(r2);
+            }
+          }
+          rows = [...found];
+        }
+        this.memo.set(id, rows);
+        return rows;
+      }
+      /** The one session identity a cited id names for an entry of `project`
+       *  (null = any project), or null when none or more than one matches. The
+       *  row's `at` is null when that session has no valid time. */
+      resolve(id, project) {
+        if (typeof id !== "string" || id.length === 0) return null;
+        let rows = this.candidates(id);
+        if (project !== null) rows = rows.filter((r2) => r2.project === project);
+        return rows.length === 1 ? rows[0] : null;
+      }
+    };
+    realIdent = (v) => typeof v === "string" && !isUnsetIdentValue(v) ? v.trim() : null;
+    cited = (e) => e && Array.isArray(e.sourceSessions) ? e.sourceSessions.filter((s) => typeof s === "string" && s.length > 0) : [];
+    text = (v) => typeof v === "string" ? v.replace(/\r\n/g, "\n").trim() : "";
+    day = (v) => v === null || v === void 0 || v === "" ? null : calendarDate(v) ?? String(v);
+    authoredStatus = (v) => v === "superseded" || v === "pinned" ? v : "active";
+    when = (v) => v.observedAt ? `observed ${v.observedAt} (sessions: ${v.sessions.join(", ")})` : "no verified observation time";
+    REASON = {
+      "newer": "its new evidence is newer than the current fact",
+      "not-newer": "its new evidence is not newer than the current fact",
+      "no-new-evidence": "it cites no verified evidence beyond the current fact's own receipts",
+      "unverified-target": "the current fact's evidence time is not verified (no receipts, or receipts without a verified time), so the order cannot be shown"
+    };
+  }
+});
+
 // src/commands/memory-write.ts
 var memory_write_exports = {};
 __export(memory_write_exports, {
   memoryWriteCmd: () => memoryWriteCmd
 });
-import { existsSync as existsSync12, readFileSync as readFileSync10 } from "node:fs";
+import { existsSync as existsSync13, readFileSync as readFileSync11 } from "node:fs";
 async function memoryWriteCmd(opts) {
-  if (!opts.inputPath || !existsSync12(opts.inputPath)) {
+  if (!opts.inputPath || !existsSync13(opts.inputPath)) {
     throw new Error(`memory-write: --input JSON not found: ${opts.inputPath}`);
   }
-  const items = JSON.parse(readFileSync10(opts.inputPath, "utf8"));
+  const items = JSON.parse(readFileSync11(opts.inputPath, "utf8"));
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
+  const state = loadFactState(cfg.repoPath);
   for (const { entry } of items) {
-    if (isGatedChange(entry, idx.entries)) {
+    if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
       throw new Error(
         `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/procedural/pinned, or it edits/supersedes one) \u2014 use memory-propose`
       );
     }
   }
-  return applyMemoryItems(cfg.repoPath, items);
+  assertNoMergedLeak(idx.entries, items, "memory-apply", state.overlay);
+  const crossDevice = checkOverlaySupersedes(items, state);
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-write: refused the whole batch, nothing was written \u2014 ${crossDevice.length} item(s) supersede a fact from another device:
+` + crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n")
+    );
+  }
+  const order = checkTimeOrder(items, state);
+  const blocked = order.filter((v) => v.blocked);
+  if (blocked.length > 0) {
+    const listed = [...new Set(blocked.map((v) => v.index))].sort((a, b2) => a - b2).join(", ");
+    throw new Error(
+      `memory-write: refused the whole batch, nothing was written \u2014 ${blocked.length} change(s) to a current fact lack verified newer evidence (item index ${listed}, 0-based):
+` + blocked.map((v) => `  - ${describeBlocked(v)}`).join("\n") + `
+Write the other items with memory-write, and queue only the listed items with memory-propose for review. Observation time comes from the session index of sourceSessions; do not change sourceSessions to get past this.`
+    );
+  }
+  const report = applyMemoryItems(cfg.repoPath, items, { overlay: state.overlay });
+  if (order.length > 0) report.timeOrder = order.map(({ index: _index, ...v }) => v);
+  return report;
 }
 var init_memory_write = __esm({
   "src/commands/memory-write.ts"() {
@@ -15121,15 +15569,16 @@ var init_memory_write = __esm({
     init_index_store2();
     init_apply();
     init_gate();
+    init_evidence_time();
   }
 });
 
 // src/_shared/frontmatter.ts
 function readFrontmatterBlock(md) {
-  const text = md.replace(/\r\n/g, "\n");
-  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  const text2 = md.replace(/\r\n/g, "\n");
+  const m = text2.match(/^---\n([\s\S]*?)\n---/);
   if (!m) return null;
-  const lines = text.split("\n");
+  const lines = text2.split("\n");
   const close = 1 + m[1].split("\n").length;
   const headingIdx = lines.findIndex((l) => H1_LINE.test(l));
   if (headingIdx !== -1) {
@@ -15252,8 +15701,8 @@ var memory_index_exports = {};
 __export(memory_index_exports, {
   memoryIndexCmd: () => memoryIndexCmd
 });
-import { existsSync as existsSync13, readFileSync as readFileSync11, readdirSync as readdirSync2, writeFileSync as writeFileSync9, statSync as statSync2 } from "node:fs";
-import { join as join16, relative as relative2, sep as sep3 } from "node:path";
+import { existsSync as existsSync14, readFileSync as readFileSync12, readdirSync as readdirSync2, writeFileSync as writeFileSync9, statSync as statSync2 } from "node:fs";
+import { join as join17, relative as relative2, sep as sep3 } from "node:path";
 function isDerivedMemoryPath(memRoot, abs) {
   const rel = relative2(memRoot, abs);
   if (rel.startsWith("..")) return false;
@@ -15271,7 +15720,7 @@ function walkMd(dir) {
       continue;
     }
     for (const e of entries) {
-      const p2 = join16(cur, e.name);
+      const p2 = join17(cur, e.name);
       if (e.isDirectory()) stack.push(p2);
       else if (e.isFile() && e.name.endsWith(".md")) out.push(p2);
     }
@@ -15280,16 +15729,16 @@ function walkMd(dir) {
 }
 async function memoryIndexCmd() {
   const cfg = readPluginConfig();
-  const memRoot = join16(cfg.repoPath, "memory");
+  const memRoot = join17(cfg.repoPath, "memory");
   const idx = emptyMemoryIndex();
   let indexed = 0;
   let healed = 0;
   let skipped = 0;
   assertNoSymlinkedComponent(cfg.repoPath, memRoot, "memory-index");
-  if (existsSync13(memRoot)) {
+  if (existsSync14(memRoot)) {
     for (const abs of walkMd(memRoot)) {
       if (isDerivedMemoryPath(memRoot, abs)) continue;
-      let md = readFileSync11(abs, "utf8");
+      let md = readFileSync12(abs, "utf8");
       const mtimeDate = new Date(statSync2(abs).mtimeMs).toISOString().slice(0, 10);
       const fixed = healUndefinedFrontmatter(md, mtimeDate);
       if (fixed !== null) {
@@ -15329,12 +15778,12 @@ var skip_write_exports = {};
 __export(skip_write_exports, {
   skipWriteCmd: () => skipWriteCmd
 });
-import { readFileSync as readFileSync12 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 async function skipWriteCmd(opts) {
   if (!opts.inputPath) throw new Error("skip-write requires --input <path>");
   const cfg = readPluginConfig();
   const idx = loadSkips(cfg.repoPath);
-  const raw = JSON.parse(readFileSync12(opts.inputPath, "utf8"));
+  const raw = JSON.parse(readFileSync13(opts.inputPath, "utf8"));
   const sessions = Array.isArray(raw) ? raw : Array.isArray(raw?.sessions) ? raw.sessions : null;
   if (sessions === null) {
     throw new Error("skip-write: --input must be an array of {sessionId,reason?} or {sessions:[...]}");
@@ -15381,8 +15830,8 @@ function asArray2(v) {
 function keywordText(e) {
   return `${e.title} ${e.summary} ${asArray2(e.entities).join(" ")}`;
 }
-function asciiQueryWords(text) {
-  return new Set(asciiWords(text));
+function asciiQueryWords(text2) {
+  return new Set(asciiWords(text2));
 }
 function matchesAnyAsciiWord(e, words) {
   return asciiWords(keywordText(e)).some((t2) => words.has(t2));
@@ -15390,7 +15839,7 @@ function matchesAnyAsciiWord(e, words) {
 function contentHanPairs(queryText) {
   if (!WORD_SEGMENTER) return hanPairs(queryText);
   const segs = Array.from(WORD_SEGMENTER.segment(queryText), (s) => s.segment);
-  let text = "";
+  let text2 = "";
   for (let i2 = 0; i2 < segs.length; ) {
     let end = -1;
     let joined = "";
@@ -15399,14 +15848,14 @@ function contentHanPairs(queryText) {
       if (CJK_FUNCTION_WORDS.has(joined)) end = j2;
     }
     if (end >= 0) {
-      text += " ";
+      text2 += " ";
       i2 = end + 1;
     } else {
-      text += segs[i2];
+      text2 += segs[i2];
       i2 += 1;
     }
   }
-  return hanPairs(text);
+  return hanPairs(text2);
 }
 function namedByQuery(e, queryText) {
   const query = trimEdges(queryText);
@@ -15490,7 +15939,7 @@ function rankMemories(list, q2) {
       score += commitHit * 3;
       why.push(`commit\xD7${commitHit}`);
     }
-    score += recencyBoost(e.updatedAt, q2.now);
+    score += recencyBoost(q2.sessionTimes ? rankingTime(e, q2.sessionTimes) : epochMs(e.updatedAt), q2.now);
     const importance = num(e.importance);
     score += Math.min(importance, IMPORTANCE_CAP);
     score += Math.min(num(e.accessCount), 5) * 0.5;
@@ -15500,8 +15949,9 @@ function rankMemories(list, q2) {
   out.sort((a, b2) => b2.score - a.score || String(a.entry.id ?? "").localeCompare(String(b2.entry.id ?? "")));
   return out;
 }
-function recencyBoost(updatedAt, now) {
-  const days = (Date.parse(now) - Date.parse(updatedAt)) / 864e5;
+function recencyBoost(stampMs, now2) {
+  if (stampMs === null) return 0;
+  const days = (Date.parse(now2) - stampMs) / 864e5;
   if (!isFinite(days)) return 0;
   if (days <= 7) return 2;
   if (days <= 30) return 1;
@@ -15512,6 +15962,7 @@ var init_score = __esm({
   "src/memory/score.ts"() {
     "use strict";
     init_dates();
+    init_evidence_time();
     CJK_FUNCTION_WORDS = /* @__PURE__ */ new Set([
       "\u4E3A\u4EC0\u4E48",
       "\u600E\u4E48\u6837",
@@ -15578,15 +16029,15 @@ var init_score = __esm({
 });
 
 // src/memory/usage-store.ts
-import { createHash } from "node:crypto";
-import { existsSync as existsSync14, mkdirSync as mkdirSync9, readFileSync as readFileSync13 } from "node:fs";
-import { join as join17, resolve as resolve3 } from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+import { existsSync as existsSync15, mkdirSync as mkdirSync9, readFileSync as readFileSync14 } from "node:fs";
+import { join as join18, resolve as resolve4 } from "node:path";
 function usageDir(repoPath) {
-  const repoHash = createHash("sha256").update(resolve3(repoPath)).digest("hex").slice(0, 12);
-  return join17(memariumHome(), "usage", repoHash);
+  const repoHash = createHash2("sha256").update(resolve4(repoPath)).digest("hex").slice(0, 12);
+  return join18(memariumHome(), "usage", repoHash);
 }
 function usageFile(repoPath) {
-  return join17(usageDir(repoPath), "access.json");
+  return join18(usageDir(repoPath), "access.json");
 }
 function guardUsagePath(targetAbs) {
   assertNoSymlinkedComponent(memariumHome(), targetAbs, "usage-store");
@@ -15603,10 +16054,10 @@ function loadUsage(repoPath) {
   } catch {
     return {};
   }
-  if (!existsSync14(file)) return {};
+  if (!existsSync15(file)) return {};
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync13(file, "utf8"));
+    parsed = JSON.parse(readFileSync14(file, "utf8"));
   } catch {
     return {};
   }
@@ -15631,13 +16082,13 @@ function saveUsage(repoPath, usage) {
   mkdirSync9(dir, { recursive: true });
   writeFileAtomicSync(usageFile(repoPath), JSON.stringify(usage, null, 2) + "\n");
 }
-function bumpUsage(repoPath, ids, now) {
+function bumpUsage(repoPath, ids, now2) {
   if (ids.length === 0) return;
   const usage = loadUsage(repoPath);
   for (const id of new Set(ids)) {
     const rec = usage[id] ?? { count: 0, lastAccess: "" };
     rec.count += 1;
-    rec.lastAccess = now;
+    rec.lastAccess = now2;
     usage[id] = rec;
   }
   saveUsage(repoPath, usage);
@@ -15664,12 +16115,21 @@ var init_usage_store = __esm({
 function num2(v, dflt) {
   return typeof v === "number" && isFinite(v) ? v : dflt;
 }
-function eligible(entries, type, project, now) {
-  const nowDate = calendarDate(now) ?? now;
+function eligible(entries, type, project, now2, sessionTimes) {
+  const nowDate = calendarDate(now2) ?? now2;
+  const signal = /* @__PURE__ */ new Map();
+  const signalOf = (e) => {
+    let t2 = signal.get(e);
+    if (t2 === void 0) {
+      t2 = (sessionTimes ? rankingTime(e, sessionTimes) : null) ?? -Infinity;
+      signal.set(e, t2);
+    }
+    return t2;
+  };
   return entries.filter((e) => e.status !== "superseded" && !isArchived(e) && e.type === type).filter((e) => {
     const v = calendarDate(e.validTo);
     return v === null || v > nowDate;
-  }).filter((e) => e.scope === "global" || e.scope === "user" || e.project === project).filter((e) => type !== "semantic" || (e.trust ?? "unknown") === "trusted").sort((a, b2) => num2(b2.importance, 0) - num2(a.importance, 0) || num2(b2.confidence, 0.5) - num2(a.confidence, 0.5) || (b2.updatedAt > a.updatedAt ? 1 : b2.updatedAt < a.updatedAt ? -1 : 0) || a.title.localeCompare(b2.title));
+  }).filter((e) => e.scope === "global" || e.scope === "user" || e.project === project).filter((e) => type !== "semantic" || (e.trust ?? "unknown") === "trusted").sort((a, b2) => num2(b2.importance, 0) - num2(a.importance, 0) || num2(b2.confidence, 0.5) - num2(a.confidence, 0.5) || (sessionTimes ? Math.sign(signalOf(b2) - signalOf(a)) || 0 : b2.updatedAt > a.updatedAt ? 1 : b2.updatedAt < a.updatedAt ? -1 : 0) || a.title.localeCompare(b2.title));
 }
 function bullet(e, shape, body) {
   const tentative = typeof e.confidence === "number" && e.confidence < TENTATIVE_BELOW ? " _(tentative)_" : "";
@@ -15695,23 +16155,23 @@ function renderSection(s) {
 ${lines.join("\n")}
 `;
 }
-function clip(text, limit) {
+function clip(text2, limit) {
   if (limit <= CLIPPED.length) return "";
   let cut = limit - CLIPPED.length;
-  const code = text.charCodeAt(cut - 1);
+  const code = text2.charCodeAt(cut - 1);
   if (code >= 55296 && code <= 56319) cut--;
-  return text.slice(0, cut) + CLIPPED;
+  return text2.slice(0, cut) + CLIPPED;
 }
 function renderPrimer(project, entries, opts = {}) {
   const raw = opts.maxPerSection ?? MAX_PER_SECTION;
   const max = Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : MAX_PER_SECTION;
-  const now = opts.now ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = opts.now ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const compact = opts.compact === true;
   const head = `# Project memory: ${project}
 
 > Auto-generated primer. The agent should treat this as already-known project context.
 `;
-  const make = (title, type, shape) => ({ title, all: eligible(entries, type, project, now), shape, picks: /* @__PURE__ */ new Map(), bodies: /* @__PURE__ */ new Map() });
+  const make = (title, type, shape) => ({ title, all: eligible(entries, type, project, now2, opts.sessionTimes), shape, picks: /* @__PURE__ */ new Map(), bodies: /* @__PURE__ */ new Map() });
   const core = make("Core rules", "core", "summary");
   const facts = make("Project facts", "semantic", compact ? "title" : "summary");
   const procedures = make("Procedures & gotchas", "procedural", compact ? "title" : "summary");
@@ -15750,6 +16210,7 @@ var init_primer = __esm({
     "use strict";
     init_score();
     init_dates();
+    init_evidence_time();
     MAX_PER_SECTION = 12;
     HOOK_PRIMER_MAX_CHARS = 8e3;
     TENTATIVE_BELOW = 0.5;
@@ -15913,22 +16374,24 @@ async function memoryQueryCmd(opts) {
   const cfg = readPluginConfig();
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProjectFromCwd(cwd, cfg.repoPath);
-  const view = resolveMemoryView(cfg.repoPath);
-  const entries = Object.values(view.entries);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const entries = Object.values(view2.entries);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const usage = loadUsage(cfg.repoPath);
   overlayUsage(entries, usage);
+  const sessionTimes = loadSessionTimes(cfg.repoPath);
   const scoreQuery = {
     project,
     text: opts.q ?? "",
     type: isType(opts.type),
-    now
+    now: now2,
+    sessionTimes
   };
   const scored = scoreMemories(entries, scoreQuery);
   const byType = (t2) => scored.filter((s) => s.entry.type === t2);
   let primer = "";
   if (project) {
-    primer = renderPrimer(project, entries);
+    primer = renderPrimer(project, entries, { sessionTimes });
   }
   const conflicts2 = entries.filter((e) => !isArchived(e) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null)).map((e) => ({
     entry: e,
@@ -15939,10 +16402,10 @@ async function memoryQueryCmd(opts) {
   const isTrusted = (s) => (s.entry.trust ?? "unknown") === "trusted";
   const cwdUnresolved = project === null;
   const coldStorage = cwdUnresolved ? [] : runColdPass({
-    entries: view.entries,
+    entries: view2.entries,
     scored,
     query: scoreQuery,
-    sources: view.sources
+    sources: view2.sources
   });
   const payload = {
     project,
@@ -15971,7 +16434,7 @@ async function memoryQueryCmd(opts) {
         opts.q ?? "",
         BUMP_TOP_N
       );
-      bumpUsage(cfg.repoPath, bumpIds, now);
+      bumpUsage(cfg.repoPath, bumpIds, now2);
     } catch {
     }
   }
@@ -15982,6 +16445,7 @@ var init_memory_query = __esm({
   "src/commands/memory-query.ts"() {
     "use strict";
     init_plugin_config();
+    init_evidence_time();
     init_project_resolve();
     init_source_resolver();
     init_score();
@@ -15993,17 +16457,17 @@ var init_memory_query = __esm({
 });
 
 // src/memory/body.ts
-import { lstatSync as lstatSync2, readFileSync as readFileSync14 } from "node:fs";
-import { join as join18, resolve as resolve4, sep as sep4 } from "node:path";
+import { lstatSync as lstatSync2, readFileSync as readFileSync15 } from "node:fs";
+import { join as join19, resolve as resolve5, sep as sep4 } from "node:path";
 function readEntryBody(root, entry) {
   try {
-    const memRoot = resolve4(join18(root, "memory"));
-    const abs = resolve4(join18(root, canonicalMemoryPath(entry)));
+    const memRoot = resolve5(join19(root, "memory"));
+    const abs = resolve5(join19(root, canonicalMemoryPath(entry)));
     if (!abs.startsWith(memRoot + sep4)) return null;
     assertNoSymlinkedComponent(root, abs, "memory body");
     const st = lstatSync2(abs);
     if (!st.isFile() || st.size > MAX_BODY_FILE_BYTES) return null;
-    const md = readFileSync14(abs, "utf8").replace(/\r\n/g, "\n");
+    const md = readFileSync15(abs, "utf8").replace(/\r\n/g, "\n");
     const fm = md.match(/^---\n([\s\S]*?)\n---\n?/);
     if (!fm) return null;
     const id = (fm[1].match(/^id:[ \t]*(.*)$/m)?.[1] ?? "").trim();
@@ -16016,17 +16480,17 @@ function readEntryBody(root, entry) {
     return null;
   }
 }
-function bodyLoader(view) {
+function bodyLoader(view2) {
   const keyOf = /* @__PURE__ */ new Map();
-  for (const [key, e] of Object.entries(view.entries)) {
+  for (const [key, e] of Object.entries(view2.entries)) {
     if (!e || typeof e !== "object") continue;
     keyOf.set(e, keyOf.has(e) ? null : key);
   }
   return (entry) => {
     const key = keyOf.get(entry);
     if (key == null || key !== entry.id) return null;
-    const source = view.sources[key];
-    const root = source === "local" ? view.roots.local : source === "overlay" ? view.roots.overlay : null;
+    const source = view2.sources[key];
+    const root = source === "local" ? view2.roots.local : source === "overlay" ? view2.roots.overlay : null;
     return root ? readEntryBody(root, entry) : null;
   };
 }
@@ -16051,11 +16515,12 @@ async function memoryPrimerCmd(opts) {
     const cwd = opts.cwd ?? process.cwd();
     const project = resolveProjectFromCwd(cwd, cfg.repoPath);
     if (!project) return;
-    const view = resolveMemoryView(cfg.repoPath);
-    const primer = renderPrimer(project, Object.values(view.entries), {
+    const view2 = resolveMemoryView(cfg.repoPath);
+    const primer = renderPrimer(project, Object.values(view2.entries), {
       compact: true,
       maxChars: HOOK_PRIMER_MAX_CHARS,
-      coreBody: bodyLoader(view)
+      coreBody: bodyLoader(view2),
+      sessionTimes: loadSessionTimes(cfg.repoPath)
     });
     if (primer.trim()) process.stdout.write(primer);
   } catch {
@@ -16065,6 +16530,7 @@ var init_memory_primer = __esm({
   "src/commands/memory-primer.ts"() {
     "use strict";
     init_plugin_config();
+    init_evidence_time();
     init_project_resolve();
     init_source_resolver();
     init_primer();
@@ -16442,7 +16908,7 @@ __export(retro_gate_exports, {
   decideRetroGate: () => decideRetroGate,
   retroGateCmd: () => retroGateCmd
 });
-import { readFileSync as readFileSync15, existsSync as existsSync15, openSync as openSync2, fstatSync, readSync, closeSync as closeSync2 } from "node:fs";
+import { readFileSync as readFileSync16, existsSync as existsSync16, openSync as openSync2, fstatSync, readSync, closeSync as closeSync2 } from "node:fs";
 function contentText(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.map((b2) => record(b2).text).filter((s) => typeof s === "string").join("\n");
@@ -16469,8 +16935,8 @@ function launchOnly(call, result) {
 function declined(result) {
   if (result.meta.denied === true || result.meta.permissionDenied === true) return true;
   if (!result.error && !result.meta.interrupted) return false;
-  const text = [outputText(result), contentText(result.content), result.meta.stderr, result.meta.message].filter((s) => typeof s === "string").join("\n");
-  return /user (?:denied|declined|rejected|cancelled|canceled)|user doesn't want to proceed|tool use was rejected|request interrupted by user/i.test(text);
+  const text2 = [outputText(result), contentText(result.content), result.meta.stderr, result.meta.message].filter((s) => typeof s === "string").join("\n");
+  return /user (?:denied|declined|rejected|cancelled|canceled)|user doesn't want to proceed|tool use was rejected|request interrupted by user/i.test(text2);
 }
 function captureReceipt(result, kinds) {
   let report;
@@ -16561,14 +17027,14 @@ async function retroGateCmd() {
     if (process.stdin.isTTY) return;
     let raw = "";
     try {
-      raw = readFileSync15(0, "utf8");
+      raw = readFileSync16(0, "utf8");
     } catch {
       return;
     }
     const evt = raw.trim() ? JSON.parse(raw) : {};
     if (evt.stop_hook_active) return;
     const tp = evt.transcript_path;
-    if (!tp || !existsSync15(tp)) return;
+    if (!tp || !existsSync16(tp)) return;
     const rows = readTailLines(tp, 1024 * 1024).map((l) => {
       try {
         return JSON.parse(l);
@@ -16660,18 +17126,18 @@ var entity_write_exports = {};
 __export(entity_write_exports, {
   entityWriteCmd: () => entityWriteCmd
 });
-import { existsSync as existsSync16, mkdirSync as mkdirSync10, readFileSync as readFileSync16, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname6, join as join19, resolve as resolve5, sep as sep5 } from "node:path";
+import { existsSync as existsSync17, mkdirSync as mkdirSync10, readFileSync as readFileSync17, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname6, join as join20, resolve as resolve6, sep as sep5 } from "node:path";
 function entityPath(e) {
   const scopeDir = e.project ?? "_global";
   const slug = e.id.split("/").pop() ?? e.id;
   return `memory/entities/${scopeDir}/${slug}.md`;
 }
 async function entityWriteCmd(opts) {
-  if (!opts.inputPath || !existsSync16(opts.inputPath)) {
+  if (!opts.inputPath || !existsSync17(opts.inputPath)) {
     throw new Error(`entity-write: --input JSON not found: ${opts.inputPath}`);
   }
-  const items = JSON.parse(readFileSync16(opts.inputPath, "utf8"));
+  const items = JSON.parse(readFileSync17(opts.inputPath, "utf8"));
   const cfg = readPluginConfig();
   const idx = loadEntityIndex(cfg.repoPath);
   let written = 0;
@@ -16687,10 +17153,10 @@ async function entityWriteCmd(opts) {
     }
     normalizeEntityPageForWrite(entry);
     entry.path = entityPath(entry);
-    const entRoot = resolve5(join19(cfg.repoPath, "memory", "entities"));
+    const entRoot = resolve6(join20(cfg.repoPath, "memory", "entities"));
     mkdirSync10(entRoot, { recursive: true });
     const memRoot = entRoot;
-    const abs = resolve5(join19(cfg.repoPath, entry.path));
+    const abs = resolve6(join20(cfg.repoPath, entry.path));
     if (abs !== memRoot && !abs.startsWith(memRoot + sep5)) {
       throw new Error(`entity-write: refusing to write outside memory/entities/: ${entry.path}`);
     }
@@ -16772,8 +17238,8 @@ var entity_index_exports = {};
 __export(entity_index_exports, {
   entityIndexCmd: () => entityIndexCmd
 });
-import { existsSync as existsSync17, readFileSync as readFileSync17, readdirSync as readdirSync3, writeFileSync as writeFileSync11, statSync as statSync3 } from "node:fs";
-import { join as join20, relative as relative3 } from "node:path";
+import { existsSync as existsSync18, readFileSync as readFileSync18, readdirSync as readdirSync3, writeFileSync as writeFileSync11, statSync as statSync3 } from "node:fs";
+import { join as join21, relative as relative3 } from "node:path";
 function walkMd2(dir) {
   const out = [];
   const stack = [dir];
@@ -16786,7 +17252,7 @@ function walkMd2(dir) {
       continue;
     }
     for (const e of entries) {
-      const p2 = join20(cur, e.name);
+      const p2 = join21(cur, e.name);
       if (e.isDirectory()) stack.push(p2);
       else if (e.isFile() && e.name.endsWith(".md")) out.push(p2);
     }
@@ -16795,15 +17261,15 @@ function walkMd2(dir) {
 }
 async function entityIndexCmd() {
   const cfg = readPluginConfig();
-  const entitiesRoot = join20(cfg.repoPath, "memory", "entities");
+  const entitiesRoot = join21(cfg.repoPath, "memory", "entities");
   const idx = emptyEntityIndex();
   let indexed = 0;
   let healed = 0;
   let skipped = 0;
   assertNoSymlinkedComponent(cfg.repoPath, entitiesRoot, "entity-index");
-  if (existsSync17(entitiesRoot)) {
+  if (existsSync18(entitiesRoot)) {
     for (const abs of walkMd2(entitiesRoot)) {
-      let md = readFileSync17(abs, "utf8");
+      let md = readFileSync18(abs, "utf8");
       const mtimeDate = new Date(statSync3(abs).mtimeMs).toISOString().slice(0, 10);
       const fixed = healUndefinedFrontmatter(md, mtimeDate);
       if (fixed !== null) {
@@ -16876,8 +17342,8 @@ function scoreEntities(entries, q2) {
   out.sort((a, b2) => b2.score - a.score || a.entry.id.localeCompare(b2.entry.id));
   return out;
 }
-function recencyBoost2(updatedAt, now) {
-  const days = (Date.parse(now) - Date.parse(updatedAt)) / 864e5;
+function recencyBoost2(updatedAt, now2) {
+  const days = (Date.parse(now2) - Date.parse(updatedAt)) / 864e5;
   if (!isFinite(days)) return 0;
   if (days < 0) return 0;
   if (days <= 7) return 2;
@@ -16895,17 +17361,17 @@ var entity_query_exports = {};
 __export(entity_query_exports, {
   entityQueryCmd: () => entityQueryCmd
 });
-import { existsSync as existsSync18, readFileSync as readFileSync18, realpathSync as realpathSync2 } from "node:fs";
-import { join as join21, resolve as resolve6, sep as sep6 } from "node:path";
+import { existsSync as existsSync19, readFileSync as readFileSync19, realpathSync as realpathSync2 } from "node:fs";
+import { join as join22, resolve as resolve7, sep as sep6 } from "node:path";
 function isKind(s) {
   const ok = ["file", "symbol", "api", "concept", "person"];
   return s && ok.includes(s) ? s : null;
 }
-function isEligibleMemory(m, now, project) {
+function isEligibleMemory(m, now2, project) {
   if (m.status === "superseded") return false;
   if (isArchived(m)) return false;
   const validToDate = calendarDate(m.validTo);
-  if (validToDate !== null && validToDate <= (calendarDate(now) ?? now)) return false;
+  if (validToDate !== null && validToDate <= (calendarDate(now2) ?? now2)) return false;
   if (m.scope === "global" || m.scope === "user") return true;
   if (project && m.scope === `project:${project}`) return true;
   return project === null;
@@ -16921,12 +17387,12 @@ async function entityQueryCmd(opts) {
   const project = resolveProjectFromCwd(cwd, cfg.repoPath);
   const idx = loadEntityIndex(cfg.repoPath);
   const entries = Object.values(idx.entries);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const scored = scoreEntities(entries, {
     project,
     text: opts.q ?? "",
     kind: isKind(opts.kind),
-    now
+    now: now2
   });
   const payload = {
     project,
@@ -16936,7 +17402,7 @@ async function entityQueryCmd(opts) {
     const entityName = opts.entity.toLowerCase();
     const memIdx = loadMemoryIndex(cfg.repoPath);
     const referencingMemories = Object.values(memIdx.entries).filter((m) => {
-      if (!isEligibleMemory(m, now, project)) return false;
+      if (!isEligibleMemory(m, now2, project)) return false;
       const inEntities = (Array.isArray(m.entities) ? m.entities : []).some((e) => e.toLowerCase() === entityName);
       const inTitle = m.title.toLowerCase().includes(entityName);
       return inEntities || inTitle;
@@ -16948,21 +17414,21 @@ async function entityQueryCmd(opts) {
     }));
     payload.referencingMemories = referencingMemories;
     const nameSlug = entityName.replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-    const entRoot = resolve6(join21(cfg.repoPath, "memory", "entities"));
+    const entRoot = resolve7(join22(cfg.repoPath, "memory", "entities"));
     const matchedEntities = entries.filter((e) => isEligibleEntity(e, project)).filter((e) => {
       const titleMatch = e.title.toLowerCase() === entityName;
       const aliasMatch = (Array.isArray(e.aliases) ? e.aliases : []).some((a) => typeof a === "string" && a.toLowerCase() === entityName);
       const slugMatch = nameSlug.length > 0 && e.id.toLowerCase().endsWith("/" + nameSlug);
       return titleMatch || aliasMatch || slugMatch;
     }).map((e) => {
-      const abs = resolve6(join21(cfg.repoPath, e.path));
+      const abs = resolve7(join22(cfg.repoPath, e.path));
       const inRoot = abs === entRoot || abs.startsWith(entRoot + sep6);
       let body = "";
-      if (inRoot && existsSync18(abs)) {
-        const realRoot = existsSync18(entRoot) ? realpathSync2(entRoot) : entRoot;
+      if (inRoot && existsSync19(abs)) {
+        const realRoot = existsSync19(entRoot) ? realpathSync2(entRoot) : entRoot;
         const real = realpathSync2(abs);
         if (real === realRoot || real.startsWith(realRoot + sep6)) {
-          body = readFileSync18(abs, "utf8");
+          body = readFileSync19(abs, "utf8");
         }
       }
       return { entry: e, body };
@@ -17052,17 +17518,17 @@ var init_render3 = __esm({
 });
 
 // src/qa/id.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 function normalizeSingleLine(s) {
   return neutralizeControlChars(s).replace(/\s+/g, " ").trim();
 }
-function shortHash(canonical) {
-  return createHash2("sha256").update(canonical).digest("hex").slice(0, 8);
+function shortHash(canonical2) {
+  return createHash3("sha256").update(canonical2).digest("hex").slice(0, 8);
 }
 function qaSlug(question) {
-  const canonical = normalizeSingleLine(question).toLowerCase();
-  const hash = shortHash(canonical);
-  let kebab = canonical.replace(UNSAFE2, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  const canonical2 = normalizeSingleLine(question).toLowerCase();
+  const hash = shortHash(canonical2);
+  let kebab = canonical2.replace(UNSAFE2, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   kebab = kebab.slice(0, 48).replace(/-$/, "");
   return kebab ? `${kebab}-${hash}` : `q-${hash}`;
 }
@@ -17084,8 +17550,8 @@ var qa_write_exports = {};
 __export(qa_write_exports, {
   qaWriteCmd: () => qaWriteCmd
 });
-import { existsSync as existsSync19, lstatSync as lstatSync3, mkdirSync as mkdirSync11, readFileSync as readFileSync19, realpathSync as realpathSync3, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname7, join as join22, resolve as resolve7, sep as sep7 } from "node:path";
+import { existsSync as existsSync20, lstatSync as lstatSync3, mkdirSync as mkdirSync11, readFileSync as readFileSync20, realpathSync as realpathSync3, writeFileSync as writeFileSync12 } from "node:fs";
+import { dirname as dirname7, join as join23, resolve as resolve8, sep as sep7 } from "node:path";
 function isUnder(child, parent) {
   return child === parent || child.startsWith(parent + sep7);
 }
@@ -17102,10 +17568,10 @@ function qaPath(e) {
   return `memory/qa/${scopeDir}/${slug}.md`;
 }
 async function qaWriteCmd(opts) {
-  if (!opts.inputPath || !existsSync19(opts.inputPath)) {
+  if (!opts.inputPath || !existsSync20(opts.inputPath)) {
     throw new Error(`qa-write: --input JSON not found: ${opts.inputPath}`);
   }
-  const items = JSON.parse(readFileSync19(opts.inputPath, "utf8"));
+  const items = JSON.parse(readFileSync20(opts.inputPath, "utf8"));
   const cfg = readPluginConfig();
   const idx = loadQaIndex(cfg.repoPath);
   let written = 0;
@@ -17140,8 +17606,8 @@ async function qaWriteCmd(opts) {
     entry.id = qaId(entry.scope, entry.project, entry.question);
     normalizeQaEntryForWrite(entry);
     entry.path = qaPath(entry);
-    const qaRoot = resolve7(join22(cfg.repoPath, "memory", "qa"));
-    const abs = resolve7(join22(cfg.repoPath, entry.path));
+    const qaRoot = resolve8(join23(cfg.repoPath, "memory", "qa"));
+    const abs = resolve8(join23(cfg.repoPath, entry.path));
     assertNoSymlinkedComponent(cfg.repoPath, dirname7(abs), "qa-write");
     if (abs !== qaRoot && !abs.startsWith(qaRoot + sep7)) {
       throw new Error(`qa-write: refusing to write outside memory/qa/: ${entry.path}`);
@@ -17260,8 +17726,8 @@ var qa_index_exports = {};
 __export(qa_index_exports, {
   qaIndexCmd: () => qaIndexCmd
 });
-import { existsSync as existsSync20, readFileSync as readFileSync20, readdirSync as readdirSync4, writeFileSync as writeFileSync13, statSync as statSync4 } from "node:fs";
-import { join as join23, relative as relative4 } from "node:path";
+import { existsSync as existsSync21, readFileSync as readFileSync21, readdirSync as readdirSync4, writeFileSync as writeFileSync13, statSync as statSync4 } from "node:fs";
+import { join as join24, relative as relative4 } from "node:path";
 function walkMd3(dir) {
   const out = [];
   const stack = [dir];
@@ -17274,7 +17740,7 @@ function walkMd3(dir) {
       continue;
     }
     for (const e of entries) {
-      const p2 = join23(cur, e.name);
+      const p2 = join24(cur, e.name);
       if (e.isDirectory()) stack.push(p2);
       else if (e.isFile() && e.name.endsWith(".md")) out.push(p2);
     }
@@ -17283,15 +17749,15 @@ function walkMd3(dir) {
 }
 async function qaIndexCmd() {
   const cfg = readPluginConfig();
-  const qaRoot = join23(cfg.repoPath, "memory", "qa");
+  const qaRoot = join24(cfg.repoPath, "memory", "qa");
   const idx = emptyQaIndex();
   let indexed = 0;
   let healed = 0;
   let skipped = 0;
   assertNoSymlinkedComponent(cfg.repoPath, qaRoot, "qa-index");
-  if (existsSync20(qaRoot)) {
+  if (existsSync21(qaRoot)) {
     for (const abs of walkMd3(qaRoot)) {
-      let md = readFileSync20(abs, "utf8");
+      let md = readFileSync21(abs, "utf8");
       const mtimeDate = new Date(statSync4(abs).mtimeMs).toISOString().slice(0, 10);
       const fixed = healUndefinedFrontmatter(md, mtimeDate);
       if (fixed !== null) {
@@ -17334,8 +17800,8 @@ function isEligible3(e, q2) {
   if (q2.project && e.scope === `project:${q2.project}`) return true;
   return q2.project === null;
 }
-function recencyBoost3(updatedAt, now) {
-  const days = (Date.parse(now) - Date.parse(updatedAt)) / 864e5;
+function recencyBoost3(updatedAt, now2) {
+  const days = (Date.parse(now2) - Date.parse(updatedAt)) / 864e5;
   if (!isFinite(days)) return 0;
   if (days < 0) return 0;
   if (days <= 7) return 2;
@@ -17392,12 +17858,12 @@ async function qaQueryCmd(opts) {
   const cwd = opts.cwd ?? process.cwd();
   const project = resolveProjectFromCwd(cwd, cfg.repoPath);
   const idx = loadQaIndex(cfg.repoPath);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const scored = scoreQa(Object.values(idx.entries), {
     project,
     text: opts.q ?? "",
     kind: isKind2(opts.kind),
-    now
+    now: now2
   });
   const compact = scored.map((s) => ({
     entry: {
@@ -17421,43 +17887,6 @@ var init_qa_query = __esm({
     init_project_resolve();
     init_index_store3();
     init_score3();
-  }
-});
-
-// src/memory/known-sessions.ts
-function loadKnownSessions(repoPath) {
-  try {
-    const spool = loadIndex(repoPath);
-    const pairs = Object.entries(spool.entries);
-    const wellFormed = pairs.length > 0 && pairs.every(([key, ent]) => {
-      const e2 = ent;
-      return typeof e2.sessionId === "string" && e2.sessionId.length > 0 && typeof e2.tool === "string" && KNOWN_TOOLS.has(e2.tool) && key === `${e2.tool}:${e2.sessionId}`;
-    });
-    return wellFormed ? new Set(pairs.map(([, ent]) => ent.sessionId)) : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function isKnownSession(sourceSession, known) {
-  if (typeof sourceSession !== "string" || sourceSession.length === 0) return false;
-  if (known.has(sourceSession)) return true;
-  if (sourceSession.length < SESSION_ID_PREFIX_MIN) return false;
-  for (const k2 of known) {
-    if (k2.length < SESSION_ID_PREFIX_MIN) continue;
-    if (k2.startsWith(sourceSession) || sourceSession.startsWith(k2)) return true;
-  }
-  return false;
-}
-function isStaleProvenance(sourceSessions, known) {
-  return !sourceSessions.some((s) => isKnownSession(s, known));
-}
-var KNOWN_TOOLS, SESSION_ID_PREFIX_MIN;
-var init_known_sessions = __esm({
-  "src/memory/known-sessions.ts"() {
-    "use strict";
-    init_index_store();
-    KNOWN_TOOLS = /* @__PURE__ */ new Set(["claude", "copilot", "codex"]);
-    SESSION_ID_PREFIX_MIN = 8;
   }
 });
 
@@ -17787,12 +18216,25 @@ var init_lint = __esm({
 });
 
 // src/memory/proposal-store.ts
-import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync21, mkdirSync as mkdirSync12, readFileSync as readFileSync21, readdirSync as readdirSync5, rmSync as rmSync4, writeFileSync as writeFileSync14 } from "node:fs";
-import { join as join24, resolve as resolve8 } from "node:path";
+import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
+import { existsSync as existsSync22, linkSync, mkdirSync as mkdirSync12, readFileSync as readFileSync22, readdirSync as readdirSync5, rmSync as rmSync4, unlinkSync, writeFileSync as writeFileSync14 } from "node:fs";
+import { join as join25, resolve as resolve9 } from "node:path";
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === "object") {
+    return Object.fromEntries(Object.keys(v).sort().map((k2) => [k2, canonical(v[k2])]));
+  }
+  return v;
+}
+function sameChange(a, b2) {
+  if (!a?.entry || !b2?.entry || typeof a.entry !== "object" || typeof b2.entry !== "object") return false;
+  const strip = (e) => Object.fromEntries(Object.entries(e).filter(([k2, v]) => !VOLATILE.has(k2) && v !== void 0));
+  const body = (x2) => typeof x2 === "string" ? x2.replace(/\r\n/g, "\n").trim() : "";
+  return JSON.stringify(canonical(strip(a.entry))) === JSON.stringify(canonical(strip(b2.entry))) && body(a.body) === body(b2.body);
+}
 function proposalsDir(repoPath) {
-  const repoHash = createHash3("sha256").update(resolve8(repoPath)).digest("hex").slice(0, 12);
-  return join24(memariumHome(), "local-proposals", repoHash);
+  const repoHash = createHash4("sha256").update(resolve9(repoPath)).digest("hex").slice(0, 12);
+  return join25(memariumHome(), "local-proposals", repoHash);
 }
 function guardQueuePath(targetAbs) {
   assertNoSymlinkedComponent(memariumHome(), targetAbs, "proposal-store");
@@ -17809,15 +18251,54 @@ function flatTargetKey(targetKey2) {
 }
 function fileFor(repoPath, idOrKey) {
   const flat = idOrKey.includes("/") ? flatTargetKey(idOrKey) : flatTargetKey(idOrKey.split("__").join("/"));
-  return join24(proposalsDir(repoPath), `${flat}.json`);
+  return join25(proposalsDir(repoPath), `${flat}.json`);
 }
-function writeProposal(repoPath, p2) {
+function readPending(file) {
+  try {
+    return JSON.parse(readFileSync22(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+function publishProposal(repoPath, p2) {
   const dir = proposalsDir(repoPath);
-  const file = join24(dir, `${flatTargetKey(p2.targetKey)}.json`);
+  const flat = flatTargetKey(p2.targetKey);
+  const file = join25(dir, `${flat}.json`);
   guardQueuePath(file);
   mkdirSync12(dir, { recursive: true });
-  writeFileSync14(file, JSON.stringify(p2, null, 2) + "\n");
-  return file;
+  const data = JSON.stringify(p2, null, 2) + "\n";
+  const tmp = join25(dir, `.${flat}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`);
+  writeFileSync14(tmp, data, { flag: "wx" });
+  try {
+    try {
+      linkSync(tmp, file);
+      return { path: file, created: true };
+    } catch (err) {
+      const code = err.code;
+      if (code !== "EEXIST") {
+        if (!LINK_UNSUPPORTED.has(code)) throw err;
+        try {
+          writeFileSync14(file, data, { flag: "wx" });
+          return { path: file, created: true };
+        } catch (e2) {
+          if (e2.code !== "EEXIST") throw e2;
+        }
+      }
+    }
+    const pending = readPending(file);
+    if (pending && sameChange(pending.proposal, p2.proposal)) return { path: file, created: false };
+    throw new Error(
+      `proposal-store: a different proposal for "${p2.targetKey}" is already pending` + (pending ? ` (proposed entry "${pending.proposedEntryId}", queued ${pending.createdAt})` : " (its file is unreadable)") + ` \u2014 review it with memory-diff --id ${p2.targetKey}, then memory-approve or memory-reject it before queuing another`
+    );
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+  }
+}
+function writeProposal(repoPath, p2) {
+  return publishProposal(repoPath, p2).path;
 }
 function readProposal(repoPath, idOrKey) {
   let file;
@@ -17827,9 +18308,9 @@ function readProposal(repoPath, idOrKey) {
     return null;
   }
   guardQueuePath(file);
-  if (!existsSync21(file)) return null;
+  if (!existsSync22(file)) return null;
   try {
-    return JSON.parse(readFileSync21(file, "utf8"));
+    return JSON.parse(readFileSync22(file, "utf8"));
   } catch {
     return null;
   }
@@ -17837,14 +18318,14 @@ function readProposal(repoPath, idOrKey) {
 function listProposals(repoPath) {
   const dir = proposalsDir(repoPath);
   guardQueuePath(dir);
-  if (!existsSync21(dir)) return [];
+  if (!existsSync22(dir)) return [];
   const out = [];
   for (const name of readdirSync5(dir).sort()) {
     if (!name.endsWith(".json")) continue;
-    const file = join24(dir, name);
+    const file = join25(dir, name);
     guardQueuePath(file);
     try {
-      out.push(JSON.parse(readFileSync21(file, "utf8")));
+      out.push(JSON.parse(readFileSync22(file, "utf8")));
     } catch {
     }
   }
@@ -17858,15 +18339,18 @@ function deleteProposal(repoPath, idOrKey) {
     return null;
   }
   guardQueuePath(file);
-  if (!existsSync21(file)) return null;
+  if (!existsSync22(file)) return null;
   rmSync4(file);
   return file;
 }
+var VOLATILE, LINK_UNSUPPORTED;
 var init_proposal_store = __esm({
   "src/memory/proposal-store.ts"() {
     "use strict";
     init_path_guard();
     init_memarium_home();
+    VOLATILE = /* @__PURE__ */ new Set(["createdAt", "updatedAt", "path", "accessCount", "lastAccess"]);
+    LINK_UNSUPPORTED = /* @__PURE__ */ new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EACCES"]);
   }
 });
 
@@ -17875,24 +18359,25 @@ var memory_lint_exports = {};
 __export(memory_lint_exports, {
   memoryLintCmd: () => memoryLintCmd
 });
-import { existsSync as existsSync22, readFileSync as readFileSync22 } from "node:fs";
-import { join as join25 } from "node:path";
+import { existsSync as existsSync23, readFileSync as readFileSync23 } from "node:fs";
+import { join as join26 } from "node:path";
 function readBody(repoPath, entry) {
   try {
-    const md = readFileSync22(join25(repoPath, entry.path), "utf8");
+    const md = readFileSync23(join26(repoPath, entry.path), "utf8");
     const afterFm = md.replace(/^---\n[\s\S]*?\n---\n?/, "");
     return afterFm.replace(/^\s*#[^\n]*\n+/, "").trim();
   } catch {
     return "";
   }
 }
-function proposeStalenessFixes(repoPath, idx, report, now) {
+function proposeStalenessFixes(repoPath, idx, report, now2) {
   const queued = [];
+  const state = loadFactState(repoPath);
   for (const f of report.issues) {
     if (f.layer !== "memory" || f.check !== "expired") continue;
     const live = idx.entries[f.id];
     if (!live || live.status === "superseded") continue;
-    const fixed = { ...live, status: "superseded", updatedAt: now };
+    const fixed = { ...live, status: "superseded", updatedAt: now2 };
     fixed.path = canonicalMemoryPath(fixed);
     const tKey = targetKey(fixed);
     const p2 = {
@@ -17904,19 +18389,24 @@ function proposeStalenessFixes(repoPath, idx, report, now) {
       sourceSession: null,
       createdAt: (/* @__PURE__ */ new Date()).toISOString(),
       // full ISO, matching memory-propose + the MemoryProposal.createdAt contract
+      ...((rows) => ({ targetVersion: combinedVersion(rows), targetRows: rows }))(rowVersions(state, fixed)),
       proposal: { entry: fixed, body: readBody(repoPath, live) }
     };
-    writeProposal(repoPath, p2);
+    try {
+      writeProposal(repoPath, p2);
+    } catch {
+      continue;
+    }
     queued.push(tKey);
   }
   return queued;
 }
 function readIndexOnce(repoPath, rel, layer, empty) {
-  const p2 = join25(repoPath, rel);
-  if (!existsSync22(p2)) return { index: empty, finding: null };
+  const p2 = join26(repoPath, rel);
+  if (!existsSync23(p2)) return { index: empty, finding: null };
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync22(p2, "utf8"));
+    parsed = JSON.parse(readFileSync23(p2, "utf8"));
   } catch {
     return { index: empty, finding: {
       check: "corrupt-index",
@@ -17964,18 +18454,18 @@ async function memoryLintCmd(opts) {
       project = null;
     }
   }
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const knownSessions = loadKnownSessions(cfg.repoPath);
   const m = readIndexOnce(cfg.repoPath, MEMORY_INDEX_REL, "memory", emptyMemoryIndex());
   const e = readIndexOnce(cfg.repoPath, ENTITY_INDEX_REL, "entity", emptyEntityIndex());
   const q2 = readIndexOnce(cfg.repoPath, QA_INDEX_REL, "qa", emptyQaIndex());
-  const report = lintMemory(m.index, e.index, q2.index, { now, project, generatedAt: now, knownSessions });
+  const report = lintMemory(m.index, e.index, q2.index, { now: now2, project, generatedAt: now2, knownSessions });
   const corrupt = [m.finding, e.finding, q2.finding].filter((f) => f !== null);
   if (corrupt.length) {
     report.issues = [...corrupt, ...report.issues];
     report.counts = { issues: report.issues.length, suggestions: report.suggestions.length };
   }
-  const fixed = opts.fix ? proposeStalenessFixes(cfg.repoPath, m.index, report, now) : [];
+  const fixed = opts.fix ? proposeStalenessFixes(cfg.repoPath, m.index, report, now2) : [];
   if (opts.json) {
     process.stdout.write(JSON.stringify(opts.fix ? { ...report, fixesProposed: fixed } : report, null, 2) + "\n");
   } else {
@@ -18002,13 +18492,14 @@ var init_memory_lint = __esm({
     init_lint();
     init_known_sessions();
     init_proposal_store();
+    init_evidence_time();
     init_gate();
   }
 });
 
 // src/memory/archive.ts
-function daysBetween2(now, then) {
-  const a = Date.parse(now), b2 = Date.parse(then);
+function daysBetween2(now2, then) {
+  const a = Date.parse(now2), b2 = Date.parse(then);
   if (!isFinite(a) || !isFinite(b2)) return NaN;
   return (a - b2) / 864e5;
 }
@@ -18086,8 +18577,8 @@ var init_archive = __esm({
 });
 
 // src/memory/overlay-conflict.ts
-import { readFileSync as readFileSync23 } from "node:fs";
-import { join as join26, resolve as resolve9 } from "node:path";
+import { readFileSync as readFileSync24 } from "node:fs";
+import { join as join27, resolve as resolve10 } from "node:path";
 function compareStringSet(a, b2) {
   const norm = (v) => {
     if (v === void 0 || v === null) return [];
@@ -18126,7 +18617,7 @@ function canonicalRel(entry) {
 function readBodyAt(root, rel) {
   if (!root || !rel) return null;
   try {
-    return extractBody(readFileSync23(resolve9(join26(root, rel)), "utf8"));
+    return extractBody(readFileSync24(resolve10(join27(root, rel)), "utf8"));
   } catch {
     return null;
   }
@@ -18175,7 +18666,7 @@ __export(memory_archive_exports, {
 async function memoryArchiveCmd(opts) {
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const usage = loadUsage(cfg.repoPath);
   const knownSessions = loadKnownSessions(cfg.repoPath);
   const rawCount = Object.keys(idx.entries ?? {}).length;
@@ -18183,8 +18674,8 @@ async function memoryArchiveCmd(opts) {
   if (entries.length < rawCount) {
     console.warn(`memory-archive: skipped ${rawCount - entries.length} malformed index row(s)`);
   }
-  const view = resolveMemoryView(cfg.repoPath);
-  const overlayLoad = view.roots.overlay ? loadMemoryIndexStrict(view.roots.overlay) : { kind: "absent" };
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const overlayLoad = view2.roots.overlay ? loadMemoryIndexStrict(view2.roots.overlay) : { kind: "absent" };
   let localWinners;
   if (overlayLoad.kind === "corrupt") {
     console.warn(
@@ -18193,14 +18684,14 @@ async function memoryArchiveCmd(opts) {
     localWinners = [];
   } else {
     const overlayEntries = overlayLoad.kind === "ok" ? overlayLoad.index.entries : {};
-    const inCrossDeviceConflict = (e) => isOverlayConflict(e, overlayEntries[e.id], { local: cfg.repoPath, overlay: view.roots.overlay });
+    const inCrossDeviceConflict = (e) => isOverlayConflict(e, overlayEntries[e.id], { local: cfg.repoPath, overlay: view2.roots.overlay });
     localWinners = entries.filter((e) => !inCrossDeviceConflict(e));
     const skippedOverlay = entries.length - localWinners.length;
     if (skippedOverlay > 0) {
       console.warn(`memory-archive: skipped ${skippedOverlay} id(s) in a cross-device conflict (a sibling holds a newer or divergent same-day copy)`);
     }
   }
-  const plan = planArchival(localWinners, usage, { now, ...ARCHIVE_DEFAULTS, knownSessions });
+  const plan = planArchival(localWinners, usage, { now: now2, ...ARCHIVE_DEFAULTS, knownSessions });
   if (!opts.apply) {
     if (opts.json) console.log(JSON.stringify(plan, null, 2));
     else if (plan.archive.length === 0) console.log("nothing to archive");
@@ -18213,7 +18704,7 @@ async function memoryArchiveCmd(opts) {
     const e = idx.entries[id];
     if (!isRewritableEntry(e)) continue;
     if (e.type === "core" || e.status === "pinned" || e.status === "archived") continue;
-    planned.push({ ...e, status: "archived", archivedAt: now, archivedReason: reason, updatedAt: now });
+    planned.push({ ...e, status: "archived", archivedAt: now2, archivedReason: reason, updatedAt: now2 });
   }
   for (const next of planned) assertMemoryBodyRecoverable(cfg.repoPath, next);
   const snapshots = planned.map((next) => snapshotMemoryEntryFile(cfg.repoPath, next));
@@ -18280,29 +18771,29 @@ async function memoryUnarchiveCmd(opts) {
   if (missing) {
     throw new Error(`refusing to unarchive ${opts.id}: index row is incomplete (${describeRewriteDefect(missing)})`);
   }
-  const view = resolveMemoryView(cfg.repoPath);
-  const overlayLoad = view.roots.overlay ? loadMemoryIndexStrict(view.roots.overlay) : { kind: "absent" };
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const overlayLoad = view2.roots.overlay ? loadMemoryIndexStrict(view2.roots.overlay) : { kind: "absent" };
   if (overlayLoad.kind === "corrupt") {
     throw new Error(
       `refusing to unarchive ${opts.id}: the aggregated overlay index is unreadable \u2014 cannot rule out a newer/divergent copy on another device`
     );
   }
   const overlayEntries = overlayLoad.kind === "ok" ? overlayLoad.index.entries : {};
-  if (isOverlayConflict(e, overlayEntries[opts.id], { local: cfg.repoPath, overlay: view.roots.overlay })) {
+  if (isOverlayConflict(e, overlayEntries[opts.id], { local: cfg.repoPath, overlay: view2.roots.overlay })) {
     throw new Error(
       `refusing to unarchive ${opts.id}: a newer/divergent copy exists on another device \u2014 resolve there`
     );
   }
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   const restoreSuperseded = e.archivedReason === "superseded-cleanup";
   const validToDate = calendarDate(e.validTo);
-  const pastValidTo = !restoreSuperseded && validToDate !== null && validToDate <= now;
+  const pastValidTo = !restoreSuperseded && validToDate !== null && validToDate <= now2;
   const next = {
     ...e,
     status: restoreSuperseded ? "superseded" : "active",
     archivedAt: null,
     archivedReason: null,
-    updatedAt: now,
+    updatedAt: now2,
     ...pastValidTo ? { validTo: null } : {}
   };
   const snapshot = snapshotMemoryEntryFile(cfg.repoPath, next);
@@ -18335,43 +18826,115 @@ var memory_propose_exports = {};
 __export(memory_propose_exports, {
   memoryProposeCmd: () => memoryProposeCmd
 });
-import { existsSync as existsSync23, readFileSync as readFileSync24 } from "node:fs";
+import { existsSync as existsSync24, readFileSync as readFileSync25 } from "node:fs";
+import { readFileSync as readFile, unlinkSync as unlinkSync2 } from "node:fs";
 async function memoryProposeCmd(opts) {
-  if (!opts.inputPath || !existsSync23(opts.inputPath)) {
+  if (!opts.inputPath || !existsSync24(opts.inputPath)) {
     throw new Error(`memory-propose: --input JSON not found: ${opts.inputPath}`);
   }
-  const items = JSON.parse(readFileSync24(opts.inputPath, "utf8"));
+  const items = JSON.parse(readFileSync25(opts.inputPath, "utf8"));
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
   assertNoBlockingLeak(items, "memory-propose");
-  for (const { entry } of items) {
-    if (!isGatedChange(entry, idx.entries)) {
+  const state = loadFactState(cfg.repoPath);
+  const order = items.flatMap((it, i2) => checkTimeOrder([it], state).map((v) => ({ ...v, index: i2 })));
+  const crossDevice = items.flatMap((it, i2) => checkOverlaySupersedes([it], state).map((v) => ({ ...v, index: i2 })));
+  if (crossDevice.length > 0) {
+    throw new Error(
+      `memory-propose: nothing was queued \u2014 ${crossDevice.length} item(s) supersede a fact from another device:
+` + crossDevice.map((v) => `  - ${describeOverlaySupersede(v)}`).join("\n")
+    );
+  }
+  items.forEach(({ entry }, i2) => {
+    const gated = isGatedChange(entry, idx.entries) || isGatedChange(entry, state.view);
+    if (!gated && !order.some((v) => v.index === i2 && v.blocked)) {
       throw new Error(
-        `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) \u2014 use memory-write`
+        `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) and is not a change held back for lack of verified newer evidence \u2014 use memory-write`
+      );
+    }
+  });
+  const keys = items.map(({ entry }) => targetKey(entry));
+  const firstOf = /* @__PURE__ */ new Map();
+  const duplicateItems = [];
+  items.forEach((it, i2) => {
+    const k2 = keys[i2];
+    const j2 = firstOf.get(k2);
+    if (j2 === void 0) {
+      firstOf.set(k2, i2);
+      return;
+    }
+    if (!sameChange(items[j2], it)) {
+      throw new Error(
+        `memory-propose: items ${j2} and ${i2} make different changes to "${k2}"; nothing was queued \u2014 queue one, have it reviewed (memory-approve / memory-reject), then propose the other`
+      );
+    }
+    duplicateItems.push(i2);
+  });
+  const alreadyPending = [];
+  for (const [k2, i2] of firstOf) {
+    const pending = readProposal(cfg.repoPath, k2);
+    if (pending && sameChange(pending.proposal, items[i2])) {
+      alreadyPending.push(k2);
+      continue;
+    }
+    if (pending) {
+      throw new Error(
+        `memory-propose: a different proposal for "${k2}" is already pending (proposed entry "${pending.proposedEntryId}", queued ${pending.createdAt}); nothing was queued \u2014 review it with memory-diff --id ${k2}, memory-approve or memory-reject it, then propose again`
       );
     }
   }
   const paths = [];
   const targetKeys = [];
   const proposedEntryIds = [];
-  for (const { entry, body, rationale, sourceSession } of items) {
-    entry.path = canonicalMemoryPath(entry);
-    const tKey = targetKey(entry);
-    const p2 = {
-      proposalId: flatTargetKey(tKey),
-      targetKey: tKey,
-      proposedEntryId: entry.id,
-      action: deriveAction(entry, idx.entries),
-      rationale: rationale ?? null,
-      sourceSession: sourceSession ?? null,
-      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-      proposal: { entry, body }
-    };
-    paths.push(writeProposal(cfg.repoPath, p2));
-    targetKeys.push(tKey);
-    proposedEntryIds.push(entry.id);
+  const created = [];
+  try {
+    for (const [tKey, i2] of firstOf) {
+      if (alreadyPending.includes(tKey)) continue;
+      const { entry, body, rationale, sourceSession } = items[i2];
+      entry.path = canonicalMemoryPath(entry);
+      const evidence = order.filter((v) => v.index === i2).map(({ index: _index, ...v }) => v);
+      const targetRows = rowVersions(state, entry);
+      const p2 = {
+        proposalId: flatTargetKey(tKey),
+        targetKey: tKey,
+        proposedEntryId: entry.id,
+        action: deriveAction(entry, state.view),
+        rationale: rationale ?? null,
+        sourceSession: sourceSession ?? null,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        ...evidence.length > 0 ? { evidence } : {},
+        targetVersion: combinedVersion(targetRows),
+        targetRows,
+        proposal: { entry, body }
+      };
+      const r2 = publishProposal(cfg.repoPath, p2);
+      if (!r2.created) {
+        alreadyPending.push(tKey);
+        continue;
+      }
+      created.push({ path: r2.path, data: readFile(r2.path, "utf8") });
+      paths.push(r2.path);
+      targetKeys.push(tKey);
+      proposedEntryIds.push(entry.id);
+    }
+  } catch (err) {
+    for (const c3 of created) {
+      try {
+        if (readFile(c3.path, "utf8") === c3.data) unlinkSync2(c3.path);
+      } catch {
+      }
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`memory-propose: nothing was queued \u2014 ${msg}`);
   }
-  return { proposed: items.length, paths, targetKeys, proposedEntryIds };
+  return {
+    proposed: paths.length,
+    paths,
+    targetKeys,
+    proposedEntryIds,
+    ...duplicateItems.length ? { duplicateItems } : {},
+    ...alreadyPending.length ? { alreadyPending } : {}
+  };
 }
 var init_memory_propose = __esm({
   "src/commands/memory-propose.ts"() {
@@ -18381,6 +18944,7 @@ var init_memory_propose = __esm({
     init_gate();
     init_proposal_store();
     init_leak_scan();
+    init_evidence_time();
   }
 });
 
@@ -18396,7 +18960,7 @@ function bodyPreview(body) {
   const first3 = body.split("\n").slice(0, 3).join("\n");
   return first3.length <= 240 ? first3 : first3.slice(0, 240);
 }
-function buildView(p2, live) {
+function buildView(p2, live, state) {
   const proposed = p2.proposal.entry;
   const changes = [];
   for (const f of FIELDS) {
@@ -18432,8 +18996,44 @@ function buildView(p2, live) {
     fieldChanges: changes,
     oldBody: live ? `(current: ${live.path})` : null,
     newBody: body,
+    evidence: Array.isArray(p2.evidence) ? p2.evidence : [],
+    ...now(p2, state),
     display
   };
+}
+function now(p2, state) {
+  const current = state.view[p2.targetKey];
+  const rows = rowVersions(state, p2.proposal.entry);
+  const currentTargetVersion = combinedVersion(rows);
+  const targetVersion = typeof p2.targetVersion === "string" ? p2.targetVersion : null;
+  const was = p2.targetRows && typeof p2.targetRows === "object" ? p2.targetRows : null;
+  const targetChanged = targetVersion === null ? null : targetVersion !== currentTargetVersion;
+  const changedRows = targetChanged === false ? [] : Object.keys(rows).filter((id) => !was || was[id] !== rows[id]).map((id) => ({ id, summary: state.view[id] ? String(state.view[id].summary ?? "") : null, status: state.view[id] ? String(state.view[id].status) : null }));
+  let evidenceNow = [];
+  try {
+    evidenceNow = checkTimeOrder([p2.proposal], state).map(({ index: _index, ...v }) => v);
+  } catch {
+    evidenceNow = [];
+  }
+  return {
+    evidenceNow,
+    targetVersion,
+    currentTargetVersion,
+    targetChanged,
+    changedRows,
+    currentTarget: current ? { summary: String(current.summary ?? ""), status: String(current.status) } : null
+  };
+}
+function evidenceLines(v, indent) {
+  const at = (x2) => x2 && typeof x2.observedAt === "string" ? x2.observedAt : "unverified";
+  const lines = v.evidenceNow.map((e) => `${indent}observed: new evidence ${at(e.item)} \xB7 current ${e.targetId} ${at(e.target)} \u2192 ${e.order}${e.blocked ? " (held for review)" : ""}`);
+  const rowsNow = v.changedRows.map((r2) => `${r2.id} ${r2.summary === null ? "absent" : `"${r2.summary}" [${r2.status}]`}`).join("; ");
+  if (v.targetChanged === true) {
+    lines.push(`${indent}CHANGED since queued: ${rowsNow} (version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
+  } else if (v.targetChanged === null) {
+    lines.push(`${indent}NOT VERIFIED: queued without a version, so changes since cannot be checked; now ${rowsNow} (version ${v.currentTargetVersion}); approving needs --confirm-target ${v.currentTargetVersion}`);
+  }
+  return lines;
 }
 function typeLabel(d) {
   return d.status === "pinned" ? `[${d.type}] [pinned]` : `[${d.type}]`;
@@ -18451,6 +19051,7 @@ function renderList(views) {
     lines.push(`    ${d.summary}`);
     const src = d.sourceSession ? `src ${d.sourceSession} \xB7 ` : "";
     lines.push(`    ${src}imp ${d.importance}`);
+    lines.push(...evidenceLines(v, "    "));
   });
   lines.push("");
   lines.push("Full body: memory-diff --id <targetKey>");
@@ -18464,6 +19065,7 @@ function renderDetail(v) {
     `src ${d.sourceSession ?? "\u2014"} \xB7 imp ${d.importance} \xB7 conf ${d.confidence}`
   ];
   if (d.rationale) lines.push(`rationale: ${d.rationale}`);
+  lines.push(...evidenceLines(v, ""));
   if (d.action !== "create" && v.fieldChanges.length) {
     lines.push("changes:");
     for (const c3 of v.fieldChanges) lines.push(`  ${c3.field}: ${c3.old ?? "(none)"} \u2192 ${c3.new ?? "(none)"}`);
@@ -18478,6 +19080,7 @@ async function memoryDiffCmd(opts) {
   try {
     const cfg = readPluginConfig();
     const idx = loadMemoryIndex(cfg.repoPath);
+    const state = loadFactState(cfg.repoPath);
     let proposals;
     if (opts.id) {
       const one = readProposal(cfg.repoPath, opts.id);
@@ -18485,7 +19088,7 @@ async function memoryDiffCmd(opts) {
     } else {
       proposals = listProposals(cfg.repoPath);
     }
-    const views = proposals.map((p2) => buildView(p2, idx.entries[p2.targetKey]));
+    const views = proposals.map((p2) => buildView(p2, state.view[p2.targetKey] ?? idx.entries[p2.targetKey], state));
     if (opts.json) {
       console.log(JSON.stringify(views, null, 2));
       return;
@@ -18511,6 +19114,7 @@ var init_memory_diff = __esm({
     init_plugin_config();
     init_index_store2();
     init_proposal_store();
+    init_evidence_time();
     FIELDS = [
       "type",
       "scope",
@@ -18532,26 +19136,26 @@ var memory_approve_exports = {};
 __export(memory_approve_exports, {
   memoryApproveCmd: () => memoryApproveCmd
 });
-import { existsSync as existsSync24, readdirSync as readdirSync6, rmSync as rmSync5 } from "node:fs";
-import { join as join27 } from "node:path";
+import { existsSync as existsSync25, readdirSync as readdirSync6, rmSync as rmSync5 } from "node:fs";
+import { join as join28 } from "node:path";
 function refreshPrimers(repoPath, entry) {
-  const dir = join27(repoPath, "memory", "_primer");
-  if (!existsSync24(dir)) return [];
+  const dir = join28(repoPath, "memory", "_primer");
+  if (!existsSync25(dir)) return [];
   assertNoSymlinkedComponent(repoPath, dir, "memory-approve");
   const deleted = [];
   const del = (file) => {
-    if (!existsSync24(file)) return;
+    if (!existsSync25(file)) return;
     assertNoSymlinkedComponent(repoPath, file, "memory-approve");
     rmSync5(file);
     deleted.push(file);
   };
   const deleteAll = () => {
-    for (const name of readdirSync6(dir)) if (name.endsWith(".md")) del(join27(dir, name));
+    for (const name of readdirSync6(dir)) if (name.endsWith(".md")) del(join28(dir, name));
   };
   const scope = typeof entry.scope === "string" ? entry.scope : "";
   const project = scope.startsWith("project:") ? scope.slice("project:".length) : null;
   if (project && isSafePathSegment(project)) {
-    del(join27(dir, `${project}.md`));
+    del(join28(dir, `${project}.md`));
   } else {
     deleteAll();
   }
@@ -18562,7 +19166,26 @@ async function memoryApproveCmd(opts) {
   const cfg = readPluginConfig();
   const prop = readProposal(cfg.repoPath, opts.id);
   if (!prop) throw new Error(`memory-approve: no pending proposal for "${opts.id}"`);
-  const report = applyMemoryItems(cfg.repoPath, [prop.proposal]);
+  const state = loadFactState(cfg.repoPath);
+  const crossDevice = checkOverlaySupersedes([prop.proposal], state);
+  if (crossDevice.length > 0) {
+    throw new Error(`memory-approve: nothing was applied \u2014 ${describeOverlaySupersede(crossDevice[0])}; reject this proposal and propose the change under that id`);
+  }
+  const rows = rowVersions(state, prop.proposal.entry);
+  const now2 = combinedVersion(rows);
+  const recorded = typeof prop.targetVersion === "string" ? prop.targetVersion : null;
+  if (recorded !== now2 && opts.confirmTarget !== now2) {
+    const was = prop.targetRows && typeof prop.targetRows === "object" ? prop.targetRows : null;
+    const changed = Object.keys(rows).filter((id) => !was || was[id] !== rows[id]);
+    const describe = changed.map((id) => {
+      const cur = state.view[id];
+      return `${id}: ${cur ? `"${cur.summary}" [${cur.status}]` : "absent"}`;
+    }).join("; ");
+    throw new Error(
+      `memory-approve: nothing was applied \u2014 ` + (recorded === null ? `"${prop.targetKey}" was queued without a version (before 0.22.11), so whether its rows changed cannot be checked` : `rows this proposal changes were updated after it was queued`) + ` (now: ${describe}; current version ${now2}). Review them with memory-diff --id ${prop.targetKey}, then run memory-approve --id ${prop.targetKey} --confirm-target ${now2} to apply over this version, or memory-reject it.`
+    );
+  }
+  const report = applyMemoryItems(cfg.repoPath, [prop.proposal], { overlay: state.overlay });
   const path = deleteProposal(cfg.repoPath, prop.targetKey);
   if (!path) {
     throw new Error(
@@ -18586,6 +19209,7 @@ var init_memory_approve = __esm({
     init_proposal_store();
     init_path_guard();
     init_gate();
+    init_evidence_time();
   }
 });
 
@@ -18629,14 +19253,15 @@ function buildRecallPayload(opts = {}) {
     projectFilter = resolveProjectFromCwd(opts.cwd, cfg.repoPath);
     if (!projectFilter) cwdUnresolved = true;
   }
-  const view = resolveMemoryView(cfg.repoPath);
-  const entries = Object.values(view.entries);
-  const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const entries = Object.values(view2.entries);
+  const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   overlayUsage(entries, loadUsage(cfg.repoPath));
   const query = (opts.q ?? "").trim();
-  const scoreQuery = { project: projectFilter, text: query, type: null, now };
+  const sessionTimes = loadSessionTimes(cfg.repoPath);
+  const scoreQuery = { project: projectFilter, text: query, type: null, now: now2, sessionTimes };
   const scored = scoreMemories(entries, scoreQuery);
-  const coldStorage = cwdUnresolved ? [] : runColdPass({ entries: view.entries, scored, query: scoreQuery, sources: view.sources });
+  const coldStorage = cwdUnresolved ? [] : runColdPass({ entries: view2.entries, scored, query: scoreQuery, sources: view2.sources });
   const limit = opts.limit && opts.limit > 0 ? opts.limit : DEFAULT_LIMIT;
   const hits = scored.slice(0, limit).map((s) => ({
     id: s.entry.id,
@@ -18645,10 +19270,10 @@ function buildRecallPayload(opts = {}) {
     summary: s.entry.summary,
     score: s.score,
     whyRecalled: s.whyRecalled,
-    path: resolveEntryAbsPath(view, s.entry.id),
+    path: resolveEntryAbsPath(view2, s.entry.id),
     updatedAt: s.entry.updatedAt,
     entities: s.entry.entities,
-    source: view.sources[s.entry.id] ?? "local"
+    source: view2.sources[s.entry.id] ?? "local"
   }));
   const payload = {
     stage: "stage-1-ranked",
@@ -18665,7 +19290,7 @@ function buildRecallPayload(opts = {}) {
     }
   };
   if (!query && projectFilter) {
-    const primer = renderPrimer(projectFilter, entries);
+    const primer = renderPrimer(projectFilter, entries, { sessionTimes });
     if (primer.trim()) payload.primer = primer;
   }
   return payload;
@@ -18681,8 +19306,8 @@ async function recallCmd(opts) {
         payload.query,
         BUMP_TOP_N2
       );
-      const now = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      bumpUsage(payload.repoPath, bumpIds, now);
+      const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      bumpUsage(payload.repoPath, bumpIds, now2);
     } catch {
     }
   }
@@ -18692,6 +19317,7 @@ var init_recall = __esm({
   "src/commands/recall.ts"() {
     "use strict";
     init_plugin_config();
+    init_evidence_time();
     init_project_resolve();
     init_source_resolver();
     init_score();
@@ -18704,16 +19330,16 @@ var init_recall = __esm({
 });
 
 // src/spool/plugin-state.ts
-import { existsSync as existsSync25, mkdirSync as mkdirSync13, readFileSync as readFileSync25, writeFileSync as writeFileSync15 } from "node:fs";
-import { dirname as dirname8, join as join28 } from "node:path";
+import { existsSync as existsSync26, mkdirSync as mkdirSync13, readFileSync as readFileSync26, writeFileSync as writeFileSync15 } from "node:fs";
+import { dirname as dirname8, join as join29 } from "node:path";
 function statePath() {
-  return join28(memariumHome(), ".plugin-state.json");
+  return join29(memariumHome(), ".plugin-state.json");
 }
 function loadState() {
   const p2 = statePath();
-  if (!existsSync25(p2)) return {};
+  if (!existsSync26(p2)) return {};
   try {
-    return JSON.parse(readFileSync25(p2, "utf8"));
+    return JSON.parse(readFileSync26(p2, "utf8"));
   } catch {
     return {};
   }
@@ -18766,12 +19392,12 @@ var init_first_run = __esm({
 });
 
 // src/spool/ensure-dir.ts
-import { mkdirSync as mkdirSync14, existsSync as existsSync26 } from "node:fs";
-import { join as join29 } from "node:path";
+import { mkdirSync as mkdirSync14, existsSync as existsSync27 } from "node:fs";
+import { join as join30 } from "node:path";
 function ensureSpoolDir() {
-  const spoolRoot = join29(memariumHome(), "session-repo");
-  const created = !existsSync26(spoolRoot);
-  const rawSessionsDir = join29(spoolRoot, "raw_sessions");
+  const spoolRoot = join30(memariumHome(), "session-repo");
+  const created = !existsSync27(spoolRoot);
+  const rawSessionsDir = join30(spoolRoot, "raw_sessions");
   mkdirSync14(rawSessionsDir, { recursive: true });
   return { spoolRoot, rawSessionsDir, created };
 }
@@ -18785,12 +19411,12 @@ var init_ensure_dir = __esm({
 // src/_shared/content-project-inference.ts
 import { readdirSync as readdirSync7 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { join as join30 } from "node:path";
+import { join as join31 } from "node:path";
 function decodeProjectDirName(name) {
   if (!name.startsWith("-")) return name;
   return "/" + name.slice(1).replace(/-/g, "/");
 }
-function listKnownProjectRoots(projectsDir = join30(homedir4(), ".claude", "projects")) {
+function listKnownProjectRoots(projectsDir = join31(homedir4(), ".claude", "projects")) {
   let entries;
   try {
     entries = readdirSync7(projectsDir);
@@ -18889,10 +19515,10 @@ var init_content_project_inference = __esm({
 });
 
 // src/_shared/sources/claude-code.ts
-import { createHash as createHash4 } from "node:crypto";
-import { readdirSync as readdirSync8, readFileSync as readFileSync26, statSync as statSync5, existsSync as existsSync27 } from "node:fs";
+import { createHash as createHash5 } from "node:crypto";
+import { readdirSync as readdirSync8, readFileSync as readFileSync27, statSync as statSync5, existsSync as existsSync28 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { join as join31, basename as basename2 } from "node:path";
+import { join as join32, basename as basename2 } from "node:path";
 function getRoots() {
   if (cachedRoots === null) cachedRoots = listKnownProjectRoots();
   return cachedRoots;
@@ -18924,15 +19550,15 @@ function parseClaudeJsonl(sourcePath, content) {
         endedAt = ts;
       }
       const { text: rawText, reasoning: rawReasoning, contentBlocks } = extractParts(obj.message);
-      const text = sanitizeMessageText(rawText);
+      const text2 = sanitizeMessageText(rawText);
       const reasoning = sanitizeMessageText(rawReasoning);
       const hasToolBlocks = contentBlocks.some(
         (b2) => b2.type === "tool_use" || b2.type === "tool_result"
       );
-      if (text || reasoning || hasToolBlocks) {
+      if (text2 || reasoning || hasToolBlocks) {
         const msg = {
           role: obj.type === "user" ? "user" : "assistant",
-          text,
+          text: text2,
           timestamp: ts,
           raw: obj,
           contentBlocks
@@ -19013,9 +19639,9 @@ function extractParts(message) {
     contentBlocks: blocks
   };
 }
-function sanitizeMessageText(text) {
-  if (!text) return "";
-  let s = text;
+function sanitizeMessageText(text2) {
+  if (!text2) return "";
+  let s = text2;
   s = s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
   s = s.replace(/<local-command-caveat>[\s\S]*?<\/local-command-caveat>/g, "");
   s = s.replace(/<local-command-stdout>[\s\S]*?<\/local-command-stdout>/g, "");
@@ -19039,12 +19665,12 @@ var init_claude_code = __esm({
     init_content_project_inference();
     cachedRoots = null;
     ClaudeCodeAdapter = class {
-      constructor(root = join31(homedir5(), ".claude", "projects")) {
+      constructor(root = join32(homedir5(), ".claude", "projects")) {
         this.root = root;
       }
       name = "claude";
       async *discover() {
-        if (!existsSync27(this.root)) return;
+        if (!existsSync28(this.root)) return;
         const stack = [this.root];
         while (stack.length) {
           const dir = stack.pop();
@@ -19055,15 +19681,15 @@ var init_claude_code = __esm({
             continue;
           }
           for (const e of entries) {
-            const p2 = join31(dir, e.name);
+            const p2 = join32(dir, e.name);
             if (e.isDirectory()) {
               if (dir === this.root && isMemariumOrTmpProjectDir(e.name)) continue;
               if (e.name === "subagents") continue;
               stack.push(p2);
             } else if (e.isFile() && e.name.endsWith(".jsonl")) {
               const st = statSync5(p2);
-              const buf = readFileSync26(p2);
-              const sha = createHash4("sha256").update(buf).digest("hex");
+              const buf = readFileSync27(p2);
+              const sha = createHash5("sha256").update(buf).digest("hex");
               yield {
                 sourcePath: p2,
                 sourceMtimeMs: st.mtimeMs,
@@ -19079,21 +19705,21 @@ var init_claude_code = __esm({
 });
 
 // src/_shared/sources/vscode-copilot.ts
-import { createHash as createHash5 } from "node:crypto";
-import { readdirSync as readdirSync9, readFileSync as readFileSync27, statSync as statSync6, existsSync as existsSync28 } from "node:fs";
+import { createHash as createHash6 } from "node:crypto";
+import { readdirSync as readdirSync9, readFileSync as readFileSync28, statSync as statSync6, existsSync as existsSync29 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { join as join32, basename as basename3 } from "node:path";
+import { join as join33, basename as basename3 } from "node:path";
 function defaultStorageRoot() {
   if (process.platform === "darwin")
-    return join32(homedir6(), "Library", "Application Support", "Code", "User", "workspaceStorage");
+    return join33(homedir6(), "Library", "Application Support", "Code", "User", "workspaceStorage");
   if (process.platform === "win32")
-    return join32(homedir6(), "AppData", "Roaming", "Code", "User", "workspaceStorage");
-  return join32(homedir6(), ".config", "Code", "User", "workspaceStorage");
+    return join33(homedir6(), "AppData", "Roaming", "Code", "User", "workspaceStorage");
+  return join33(homedir6(), ".config", "Code", "User", "workspaceStorage");
 }
 function readWorkspacePath(workspaceJsonPath) {
-  if (!existsSync28(workspaceJsonPath)) return "";
+  if (!existsSync29(workspaceJsonPath)) return "";
   try {
-    const obj = JSON.parse(readFileSync27(workspaceJsonPath, "utf8"));
+    const obj = JSON.parse(readFileSync28(workspaceJsonPath, "utf8"));
     const u = obj.folder ?? obj.workspace ?? "";
     if (!u) return "";
     return u.startsWith("file://") ? decodeURIComponent(u.slice("file://".length)) : u;
@@ -19179,10 +19805,10 @@ function buildSessionFromRequests(sourcePath, sessionId, requests, workspacePath
     }
     const respParts = Array.isArray(r2.response) ? r2.response : [];
     const { text: rawText, reasoning: rawReasoning, contentBlocks } = extractCopilotResponseParts(respParts);
-    const text = sanitizeMessageText(rawText);
+    const text2 = sanitizeMessageText(rawText);
     const reasoning = sanitizeMessageText(rawReasoning);
-    if (text || reasoning || contentBlocks.length > 0) {
-      const msg = { role: "assistant", text, timestamp: ts, raw: respParts };
+    if (text2 || reasoning || contentBlocks.length > 0) {
+      const msg = { role: "assistant", text: text2, timestamp: ts, raw: respParts };
       if (reasoning) msg.reasoning = reasoning;
       if (contentBlocks.length > 0) msg.contentBlocks = contentBlocks;
       messages.push(msg);
@@ -19271,17 +19897,17 @@ function parseCopilotTranscript(sourcePath, content, workspacePath) {
     }
     if (t2 === "user.message") {
       const raw = typeof obj?.data?.content === "string" ? obj.data.content : "";
-      const text = sanitizeMessageText(raw);
-      if (text) messages.push({ role: "user", text, timestamp: ts, raw: obj });
+      const text2 = sanitizeMessageText(raw);
+      if (text2) messages.push({ role: "user", text: text2, timestamp: ts, raw: obj });
       continue;
     }
     if (t2 === "assistant.message") {
       const rawText = typeof obj?.data?.content === "string" ? obj.data.content : "";
       const rawReasoning = typeof obj?.data?.reasoningText === "string" ? obj.data.reasoningText : "";
-      const text = sanitizeMessageText(rawText);
+      const text2 = sanitizeMessageText(rawText);
       const reasoning = sanitizeMessageText(rawReasoning);
-      if (text || reasoning) {
-        const msg = { role: "assistant", text, timestamp: ts, raw: obj };
+      if (text2 || reasoning) {
+        const msg = { role: "assistant", text: text2, timestamp: ts, raw: obj };
         if (reasoning) msg.reasoning = reasoning;
         messages.push(msg);
       }
@@ -19322,7 +19948,7 @@ var init_vscode_copilot = __esm({
       }
       name = "copilot";
       async *discover() {
-        if (!existsSync28(this.root)) return;
+        if (!existsSync29(this.root)) return;
         let workspaces;
         try {
           workspaces = readdirSync9(this.root, { withFileTypes: true });
@@ -19331,11 +19957,11 @@ var init_vscode_copilot = __esm({
         }
         for (const w of workspaces) {
           if (!w.isDirectory()) continue;
-          const wsDir = join32(this.root, w.name);
-          const wsPath = readWorkspacePath(join32(wsDir, "workspace.json"));
-          const chatDir = join32(wsDir, "chatSessions");
+          const wsDir = join33(this.root, w.name);
+          const wsPath = readWorkspacePath(join33(wsDir, "workspace.json"));
+          const chatDir = join33(wsDir, "chatSessions");
           const chatSessionIds = /* @__PURE__ */ new Set();
-          if (existsSync28(chatDir)) {
+          if (existsSync29(chatDir)) {
             let files = [];
             try {
               files = readdirSync9(chatDir, { withFileTypes: true });
@@ -19347,12 +19973,12 @@ var init_vscode_copilot = __esm({
               const isJson = f.name.endsWith(".json");
               const isJsonl = f.name.endsWith(".jsonl");
               if (!isJson && !isJsonl) continue;
-              const p2 = join32(chatDir, f.name);
+              const p2 = join33(chatDir, f.name);
               const st = statSync6(p2);
               if (st.size === 0) continue;
               chatSessionIds.add(basename3(f.name, isJsonl ? ".jsonl" : ".json"));
-              const buf = readFileSync27(p2);
-              const sha = createHash5("sha256").update(buf).update(`\0${COPILOT_CHAT_FINGERPRINT_VERSION}`).digest("hex");
+              const buf = readFileSync28(p2);
+              const sha = createHash6("sha256").update(buf).update(`\0${COPILOT_CHAT_FINGERPRINT_VERSION}`).digest("hex");
               yield {
                 sourcePath: p2,
                 sourceMtimeMs: st.mtimeMs,
@@ -19361,8 +19987,8 @@ var init_vscode_copilot = __esm({
               };
             }
           }
-          const transcriptsDir = join32(wsDir, "GitHub.copilot-chat", "transcripts");
-          if (existsSync28(transcriptsDir)) {
+          const transcriptsDir = join33(wsDir, "GitHub.copilot-chat", "transcripts");
+          if (existsSync29(transcriptsDir)) {
             let tfiles = [];
             try {
               tfiles = readdirSync9(transcriptsDir, { withFileTypes: true });
@@ -19373,11 +19999,11 @@ var init_vscode_copilot = __esm({
               if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
               const id = basename3(f.name, ".jsonl");
               if (chatSessionIds.has(id)) continue;
-              const p2 = join32(transcriptsDir, f.name);
+              const p2 = join33(transcriptsDir, f.name);
               const st = statSync6(p2);
               if (st.size === 0) continue;
-              const buf = readFileSync27(p2);
-              const sha = createHash5("sha256").update(buf).digest("hex");
+              const buf = readFileSync28(p2);
+              const sha = createHash6("sha256").update(buf).digest("hex");
               yield {
                 sourcePath: p2,
                 sourceMtimeMs: st.mtimeMs,
@@ -19393,12 +20019,12 @@ var init_vscode_copilot = __esm({
 });
 
 // src/_shared/sources/codex.ts
-import { createHash as createHash6 } from "node:crypto";
-import { existsSync as existsSync29, readFileSync as readFileSync28, readdirSync as readdirSync10, statSync as statSync7 } from "node:fs";
+import { createHash as createHash7 } from "node:crypto";
+import { existsSync as existsSync30, readFileSync as readFileSync29, readdirSync as readdirSync10, statSync as statSync7 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { basename as basename4, join as join33, relative as relative5 } from "node:path";
+import { basename as basename4, join as join34, relative as relative5 } from "node:path";
 function collectRolloutPaths(root) {
-  if (!existsSync29(root)) return [];
+  if (!existsSync30(root)) return [];
   const paths = [];
   const visit = (dir) => {
     let entries;
@@ -19408,7 +20034,7 @@ function collectRolloutPaths(root) {
       return;
     }
     for (const entry of entries) {
-      const path = join33(dir, entry.name);
+      const path = join34(dir, entry.name);
       if (entry.isDirectory()) visit(path);
       else if (entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) paths.push(path);
     }
@@ -19418,10 +20044,10 @@ function collectRolloutPaths(root) {
 }
 function readTitleMap(path) {
   const titles = /* @__PURE__ */ new Map();
-  if (!existsSync29(path)) return titles;
+  if (!existsSync30(path)) return titles;
   let content;
   try {
-    content = readFileSync28(path, "utf8");
+    content = readFileSync29(path, "utf8");
   } catch {
     return titles;
   }
@@ -19551,9 +20177,9 @@ function parseCodexJsonl(sourcePath, content, titleMap = /* @__PURE__ */ new Map
         const role = stringValue(record2.payload.role);
         if (role !== "user" && role !== "assistant") continue;
         const rawText = role === "user" ? extractVisibleUserText(record2.payload) : extractText(record2.payload.content);
-        const text = sanitizeCodexText(rawText);
-        if (!text) continue;
-        responseMessages.push(textMessage(record2, role, text));
+        const text2 = sanitizeCodexText(rawText);
+        if (!text2) continue;
+        responseMessages.push(textMessage(record2, role, text2));
       } else if (subtype === "agent_message") {
         continue;
       } else if (subtype === "reasoning") {
@@ -19599,8 +20225,8 @@ function parseCodexJsonl(sourcePath, content, titleMap = /* @__PURE__ */ new Map
     if (record2.type !== "event_msg") continue;
     if (subtype === "user_message" || subtype === "agent_message") {
       const role = subtype === "user_message" ? "user" : "assistant";
-      const text = sanitizeCodexText(stringValue(record2.payload.message));
-      if (text) displayMessages.push(textMessage(record2, role, text));
+      const text2 = sanitizeCodexText(stringValue(record2.payload.message));
+      if (text2) displayMessages.push(textMessage(record2, role, text2));
       continue;
     }
     if (subtype !== "item_completed") continue;
@@ -19608,9 +20234,9 @@ function parseCodexJsonl(sourcePath, content, titleMap = /* @__PURE__ */ new Map
     const itemType = stringValue(item.type);
     if (itemType === "UserMessage" || itemType === "AgentMessage") {
       const role = itemType === "UserMessage" ? "user" : "assistant";
-      const text = sanitizeCodexText(extractText(item.content));
-      if (text) {
-        const projected = textMessage(record2, role, text);
+      const text2 = sanitizeCodexText(extractText(item.content));
+      if (text2) {
+        const projected = textMessage(record2, role, text2);
         projected.id = stringValue(item.id) || void 0;
         displayMessages.push(projected);
       }
@@ -19731,16 +20357,16 @@ function eventToolsOutsideResponseSpans(eventTools, spans) {
   }
   return out;
 }
-function textMessage(record2, role, text) {
+function textMessage(record2, role, text2) {
   const id = stringValue(record2.payload.id) || void 0;
   return {
     index: record2.index,
     order: 0,
     id,
     role,
-    text,
+    text: text2,
     timestamp: record2.timestamp,
-    contentBlocks: [{ type: "text", text }]
+    contentBlocks: [{ type: "text", text: text2 }]
   };
 }
 function reasoningMessage(record2, reasoning) {
@@ -19986,8 +20612,8 @@ function flattenToolOutput(value) {
   if (Array.isArray(value)) {
     const typedText = value.map((part) => {
       if (!part || typeof part !== "object") return null;
-      const text = part.text;
-      return typeof text === "string" ? text : null;
+      const text2 = part.text;
+      return typeof text2 === "string" ? text2 : null;
     });
     if (typedText.every((part) => part !== null)) return typedText.join("");
   }
@@ -20006,8 +20632,8 @@ function parseMaybeJson(value) {
     return value;
   }
 }
-function sanitizeCodexText(text) {
-  let value = text;
+function sanitizeCodexText(text2) {
+  let value = text2;
   for (const tag of SYNTHETIC_TAGS) {
     const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     value = value.replace(new RegExp(`<${escaped}\\b[^>]*>[\\s\\S]*?<\\/${escaped}>`, "gi"), "");
@@ -20135,23 +20761,23 @@ var init_codex = __esm({
       "tool_search_output"
     ]);
     CodexAdapter = class {
-      constructor(root = join33(homedir7(), ".codex")) {
+      constructor(root = join34(homedir7(), ".codex")) {
         this.root = root;
       }
       name = "codex";
       async *discover() {
-        if (!existsSync29(this.root)) return;
-        const titleMap = readTitleMap(join33(this.root, "session_index.jsonl"));
+        if (!existsSync30(this.root)) return;
+        const titleMap = readTitleMap(join34(this.root, "session_index.jsonl"));
         const candidates = [];
         for (const [dir, active] of [
-          [join33(this.root, "sessions"), true],
-          [join33(this.root, "archived_sessions"), false]
+          [join34(this.root, "sessions"), true],
+          [join34(this.root, "archived_sessions"), false]
         ]) {
           for (const sourcePath of collectRolloutPaths(dir)) {
             try {
               const st = statSync7(sourcePath);
               if (st.size === 0) continue;
-              const content = readFileSync28(sourcePath, "utf8");
+              const content = readFileSync29(sourcePath, "utf8");
               const header = readHeaderFromContent(content);
               if (!header || shouldExclude(header)) continue;
               candidates.push({ sourcePath, sourceMtimeMs: st.mtimeMs, header, active });
@@ -20170,14 +20796,14 @@ var init_codex = __esm({
           let content;
           let sourceMtimeMs;
           try {
-            content = readFileSync28(candidate.sourcePath, "utf8");
+            content = readFileSync29(candidate.sourcePath, "utf8");
             sourceMtimeMs = statSync7(candidate.sourcePath).mtimeMs;
           } catch {
             continue;
           }
           const indexedTitle = usableTitle(titleMap.get(candidate.header.id) ?? "");
           const location = relative5(this.root, candidate.sourcePath);
-          const sha = createHash6("sha256").update(content).update("\0").update(indexedTitle).update("\0").update(location).update("\0full-session-id-path-v1").digest("hex");
+          const sha = createHash7("sha256").update(content).update("\0").update(indexedTitle).update("\0").update(location).update("\0full-session-id-path-v1").digest("hex");
           yield {
             sourcePath: candidate.sourcePath,
             sourceMtimeMs,
@@ -20296,8 +20922,8 @@ function parseTag(cmd) {
   const msg = (m[2] ?? m[3] ?? "").trim();
   return { sha: tag, msg: msg || `tag ${tag}` };
 }
-function previewOf(text, max) {
-  const collapsed = text.replace(/\s+/g, " ").trim();
+function previewOf(text2, max) {
+  const collapsed = text2.replace(/\s+/g, " ").trim();
   return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
 }
 var FILES_CAP, COMMITS_CAP, DECISIONS_CAP, DECISION_RE, GIT_COMMIT_RE, GIT_COMMIT_HEREDOC_RE, GIT_TAG_RE, FILE_TOOLS, SHELL_TOOLS;
@@ -20407,8 +21033,8 @@ function readEditPath(b2) {
   if (typeof input.patch !== "string") return null;
   return input.patch.match(/^\*\*\* (?:(?:Add|Update|Delete) File:|Move to:) (.+)$/m)?.[1]?.trim() ?? null;
 }
-function previewOf2(text, max) {
-  const collapsed = text.replace(/\s+/g, " ").trim();
+function previewOf2(text2, max) {
+  const collapsed = text2.replace(/\s+/g, " ").trim();
   return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
 }
 function renderTocMarkdown(entries) {
@@ -20443,11 +21069,11 @@ var init_toc = __esm({
 
 // src/spool/writer.ts
 import { lstatSync as lstatSync4, mkdirSync as mkdirSync15, readdirSync as readdirSync11, realpathSync as realpathSync4, writeFileSync as writeFileSync16 } from "node:fs";
-import { basename as basename5, join as join34 } from "node:path";
+import { basename as basename5, join as join35 } from "node:path";
 function writeSession(repoRoot, s, opts = {}) {
   const date = s.startedAt.slice(0, 10);
   const dirRel = ["raw_sessions", s.tool, s.project, date].join("/");
-  const absDir = join34(repoRoot, "raw_sessions", s.tool, s.project, date);
+  const absDir = join35(repoRoot, "raw_sessions", s.tool, s.project, date);
   mkdirSync15(absDir, { recursive: true });
   const storageId = s.tool === "codex" ? safeStorageId(s.sessionId) : s.shortId;
   const base2 = `${s.nameSlug}__${storageId}`;
@@ -20456,27 +21082,27 @@ function writeSession(repoRoot, s, opts = {}) {
   const includeReasoning = opts.includeReasoning ?? true;
   const fullToolResults = opts.fullToolResults ?? process.env.MEMARIUM_FULL_TOOL_RESULTS === "1";
   writeFileSync16(
-    join34(absDir, fileName),
+    join35(absDir, fileName),
     renderMarkdown(s, { includeReasoning, fullToolResults })
   );
   const storedParts = [];
   let parent = repoRoot;
   for (const part of mdRel.split("/")) {
-    const abs = join34(parent, part);
+    const abs = join35(parent, part);
     storedParts.push(storedEntryName(parent, part));
     parent = abs;
   }
   return { md: storedParts.join("/") };
 }
 function storedEntryName(parent, requested) {
-  const abs = join34(parent, requested);
+  const abs = join35(parent, requested);
   const identity = lstatSync4(abs, { bigint: true });
   if (!identity.isSymbolicLink()) return basename5(realpathSync4.native(abs));
   const names = readdirSync11(parent);
   if (names.includes(requested)) return requested;
   const aliases = names.filter((name) => {
     try {
-      const candidate = lstatSync4(join34(parent, name), { bigint: true });
+      const candidate = lstatSync4(join35(parent, name), { bigint: true });
       return candidate.dev === identity.dev && candidate.ino === identity.ino;
     } catch {
       return false;
@@ -20621,8 +21247,8 @@ function renderMessageContent(blocks, fallbackText, fallbackReasoning, ctx) {
   if (fallbackText) out.push(fallbackText);
   return out.join("\n\n");
 }
-function renderThinking(text) {
-  const quoted = text.split("\n").map((l) => `> ${l}`).join("\n");
+function renderThinking(text2) {
+  const quoted = text2.split("\n").map((l) => `> ${l}`).join("\n");
   return `> \u{1F4AD} _thinking_
 ${quoted}`;
 }
@@ -20677,7 +21303,7 @@ var init_writer = __esm({
 
 // src/spool/scan-and-import.ts
 import { realpathSync as realpathSync5, rmSync as rmSync6 } from "node:fs";
-import { resolve as resolve10, sep as sep8 } from "node:path";
+import { resolve as resolve11, sep as sep8 } from "node:path";
 async function scanAndImport(opts) {
   const { spoolRoot } = ensureSpoolDir();
   const adapters = [
@@ -20748,10 +21374,10 @@ async function scanAndImport(opts) {
 }
 function removeSupersededRenderedSessions(spoolRoot, idx, previousPaths) {
   if (previousPaths.size === 0) return;
-  const rawRoot = resolve10(spoolRoot, "raw_sessions");
+  const rawRoot = resolve11(spoolRoot, "raw_sessions");
   const referenced = /* @__PURE__ */ new Set();
   for (const entry of Object.values(idx.entries)) {
-    const abs = resolve10(spoolRoot, entry.relativePath);
+    const abs = resolve11(spoolRoot, entry.relativePath);
     referenced.add(abs);
     try {
       referenced.add(realpathSync5.native(abs));
@@ -20759,7 +21385,7 @@ function removeSupersededRenderedSessions(spoolRoot, idx, previousPaths) {
     }
   }
   for (const previousPath of previousPaths) {
-    const previousAbs = resolve10(spoolRoot, previousPath);
+    const previousAbs = resolve11(spoolRoot, previousPath);
     if (!previousAbs.startsWith(rawRoot + sep8) || referenced.has(previousAbs)) continue;
     try {
       if (!referenced.has(realpathSync5.native(previousAbs))) rmSync6(previousAbs);
@@ -20841,14 +21467,14 @@ var {
 } = import_index.default;
 
 // src/plugin-cli.ts
-import { readFileSync as readFileSync29 } from "node:fs";
+import { readFileSync as readFileSync30 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname as dirname9, resolve as resolve11 } from "node:path";
+import { dirname as dirname9, resolve as resolve12 } from "node:path";
 function readPackageVersion() {
   const here = dirname9(fileURLToPath(import.meta.url));
   for (const rel of ["../package.json", "../../package.json", "../../../package.json"]) {
     try {
-      return JSON.parse(readFileSync29(resolve11(here, rel), "utf8")).version;
+      return JSON.parse(readFileSync30(resolve12(here, rel), "utf8")).version;
     } catch {
     }
   }
@@ -20950,9 +21576,9 @@ async function run(argv) {
     const { memoryDiffCmd: memoryDiffCmd2 } = await Promise.resolve().then(() => (init_memory_diff(), memory_diff_exports));
     await memoryDiffCmd2({ id: o2.id, json: o2.json });
   });
-  program2.command("memory-approve").description("Apply a pending local memory proposal to live memory, delete the proposal, and refresh affected primers.").requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)").action(async (o2) => {
+  program2.command("memory-approve").description("Apply a pending local memory proposal to live memory, delete the proposal, and refresh affected primers.").requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)").option("--confirm-target <version>", "apply although the target changed after queuing; the current version memory-diff shows").action(async (o2) => {
     const { memoryApproveCmd: memoryApproveCmd2 } = await Promise.resolve().then(() => (init_memory_approve(), memory_approve_exports));
-    const r2 = await memoryApproveCmd2({ id: o2.id });
+    const r2 = await memoryApproveCmd2({ id: o2.id, confirmTarget: o2.confirmTarget });
     console.log(JSON.stringify(r2));
   });
   program2.command("memory-reject").description("Discard a pending local memory proposal without applying it.").requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)").action(async (o2) => {
@@ -20975,7 +21601,7 @@ async function run(argv) {
   await program2.parseAsync(argv);
 }
 var _thisFile = fileURLToPath(import.meta.url);
-var _mainFile = process.argv[1] ? resolve11(process.argv[1]) : "";
+var _mainFile = process.argv[1] ? resolve12(process.argv[1]) : "";
 if (_thisFile === _mainFile || _mainFile.endsWith("memarium-plugin.js")) {
   run(process.argv).catch((err) => {
     console.error(err instanceof Error ? err.message : err);

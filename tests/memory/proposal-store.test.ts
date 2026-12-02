@@ -57,13 +57,32 @@ describe("proposal-store", () => {
     expect(listProposals(repo).length).toBe(0);
   });
 
-  it("re-writing the same target overwrites (one file)", async () => {
+  it("one pending proposal per target: the same change keeps the first, a different one is refused", async () => {
     const { writeProposal, listProposals } = await import("../../src/memory/proposal-store.js");
-    writeProposal(repo, prop({ rationale: "v1" }));
-    writeProposal(repo, prop({ rationale: "v2" }));
-    const all = listProposals(repo);
-    expect(all.length).toBe(1);
-    expect(all[0].rationale).toBe("v2");
+    writeProposal(repo, prop({ rationale: "v1", createdAt: "2026-07-01T00:00:00Z" }));
+    writeProposal(repo, prop({ rationale: "v2", createdAt: "2026-07-02T00:00:00Z" })); // same change: left as queued
+    expect(listProposals(repo).map((p) => [p.rationale, p.createdAt])).toEqual([["v1", "2026-07-01T00:00:00Z"]]);
+    const other = prop({ rationale: "v3" });
+    other.proposal = { ...other.proposal, body: "a different body" };
+    expect(() => writeProposal(repo, other)).toThrow(/a different proposal .* is already pending/);
+    expect(listProposals(repo).map((p) => p.rationale)).toEqual(["v1"]);
+  });
+
+  it("publishes by exclusive link: a taken slot is never overwritten, and no temp file is left behind", async () => {
+    const { publishProposal, proposalsDir, listProposals } = await import("../../src/memory/proposal-store.js");
+    const { readdirSync, writeFileSync } = await import("node:fs");
+    expect(publishProposal(repo, prop({ rationale: "first" }))).toMatchObject({ created: true });
+    expect(publishProposal(repo, prop({ rationale: "same change" }))).toMatchObject({ created: false });
+    const other = prop();
+    other.proposal = { ...other.proposal, body: "different" };
+    expect(() => publishProposal(repo, other)).toThrow(/already pending/);
+    expect(listProposals(repo).map((p) => p.rationale)).toEqual(["first"]);
+    // An unreadable file in the slot is refused too, not replaced.
+    const fresh = prop();
+    fresh.targetKey = "core/other"; fresh.proposalId = "core__other";
+    writeFileSync(join(proposalsDir(repo), "core__other.json"), "{ torn");
+    expect(() => publishProposal(repo, fresh)).toThrow(/unreadable/);
+    expect(readdirSync(proposalsDir(repo)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
   it("listProposals skips a corrupt file rather than throwing", async () => {
