@@ -460,8 +460,10 @@ and AUTOMATIC by design. It keeps two kinds of memory active and lists them as
 `kept`: anything a pending proposal would change (approve or reject the
 proposal first), and a semantic/procedural rule whose source sessions are not in
 this device's index (a missing source is not evidence the rule is wrong; review
-it with `memory-lint`). Mention the kept ones in your summary; do not rewrite
-them just to attach a receipt. It is safe because: (1) core/pinned are NEVER archived;
+it with `memory-lint`). Mention the kept ones in your summary (the list covers
+this project); do not rewrite them just to attach a receipt. If it stops because
+a pending-proposal file is unreadable, nothing was archived: report the named
+file and do not retry. It is safe because: (1) core/pinned are NEVER archived;
 (2) nothing is deleted — archived `.md` stay git-tracked and restorable via
 `memory-unarchive <id>`; (3) a wrongly-archived memory resurfaces on demand — recall
 surfaces strong archived matches in a read-only "cold storage" section (R2). This

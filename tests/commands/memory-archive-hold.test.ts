@@ -119,3 +119,53 @@ describe("a pending proposal keeps what it would change until a human decides", 
     expect(status(proc.id)).toBe("active"); // unused and low-value, but a decision on it is pending
   });
 });
+
+describe("REVIEW R1: queue integrity, scoped kept list, reason priority", () => {
+  const snapshot = () => readFileSync(join(repo, ".memarium/index.memory.json"), "utf8");
+
+  it("an unreadable queue file stops the run: nothing archived, the queue left as it is, the file named", async () => {
+    const expired = entry({ id: `semantic/${P}/window`, type: "semantic", summary: "窗口期 3 天", validTo: "2026-11-01", sourceSessions: [NOW_S] });
+    const other = entry({ id: `semantic/${P}/other-window`, type: "semantic", summary: "另一个窗口", validTo: "2026-11-01", sourceSessions: [NOW_S] });
+    await write({ entry: expired, body: "3 天" }, { entry: other, body: "x" });
+    const r = await propose({ ...expired, summary: "窗口期 14 天", validTo: null, sourceSessions: [] }, "14 天");
+    const file = r.paths[0]!, good = readFileSync(file);
+    writeFileSync(file, good.subarray(0, 1));
+    const before = snapshot();
+    await expect(archive()).rejects.toThrow(new RegExp(`unreadable file\\(s\\) \\(${file.split("/").pop()!.replace(/[.]/g, "\\.")}\\)[\\s\\S]*nothing was archived`));
+    expect(snapshot()).toBe(before);
+    expect(readFileSync(file).equals(good.subarray(0, 1))).toBe(true);
+    writeFileSync(file, good); // repaired: the protected row stays, the other expires
+    await archive();
+    expect(status(expired.id)).toBe("active");
+    expect(live()[other.id]).toMatchObject({ status: "archived", archivedReason: "expired" });
+  });
+
+  it("the kept list follows the project of cwd; the plan stays store-wide", async () => {
+    const proj = join(root, "proj");
+    mkdirSync(proj, { recursive: true });
+    writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({ version: 1, entries: {
+      [`claude:${NOW_S}`]: { tool: "claude", sessionId: NOW_S, project: P, projectRaw: proj, startedAt: "2026-12-01T10:00:00Z", endedAt: "2026-12-01T10:05:00Z" },
+    } }));
+    const foreign = entry({ id: "semantic/github.com-example-other/rule", type: "semantic", summary: "别的项目的规则",
+      scope: "project:github.com-example-other", project: "github.com-example-other" });
+    const global = entry({ id: "semantic/_global/rule", type: "semantic", summary: "全局规则", scope: "global", project: null });
+    await write({ entry: RULE, body: "3 天" }, { entry: foreign, body: "x" }, { entry: global, body: "y" });
+    log = [];
+    await (await import("../../src/commands/memory-archive.js")).memoryArchiveCmd({ apply: true, json: true, cwd: proj });
+    expect(JSON.parse(log[0]!).held.map((h: { id: string }) => h.id).sort()).toEqual([global.id, RULE.id].sort());
+    log = [];
+    await (await import("../../src/commands/memory-archive.js")).memoryArchiveCmd({ apply: true, json: true });
+    expect(JSON.parse(log[0]!).held.map((h: { id: string }) => h.id).sort()).toEqual([foreign.id, global.id, RULE.id].sort());
+  });
+
+  it("a duplicate kept for a pending proposal is reported as such, not as a missing source", async () => {
+    const text = { title: "warehouse inventory audit", summary: "count warehouse inventory before the monthly audit" };
+    const winner = entry({ id: `semantic/${P}/primary`, type: "semantic", ...text, importance: 5, sourceSessions: [NOW_S], updatedAt: "2026-11-30" });
+    const loser = entry({ id: `semantic/${P}/secondary`, type: "semantic", ...text, importance: 3, updatedAt: "2026-11-30" });
+    await write({ entry: winner, body: "a" }, { entry: loser, body: "a" });
+    await propose({ ...loser, summary: "revised inventory schedule", sourceSessions: [] }, "b");
+    log = [];
+    await (await import("../../src/commands/memory-archive.js")).memoryArchiveCmd({ json: true });
+    expect(JSON.parse(log[0]!).held).toContainEqual({ id: loser.id, reason: `near-duplicate-of:${winner.id}`, because: "pending-proposal" });
+  });
+});
