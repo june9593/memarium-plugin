@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.22.11 — 2026-12-02
+
+### A late, older or unverified observation no longer replaces a newer fact
+
+- `memory-write` used to apply any `supersedes`, and any rewrite of an existing
+  id, without comparing times. An August observation digested in December
+  could retire an October fact, with or without `validFrom`.
+- A change to what a current fact says (an item that names it in
+  `supersedes`, or rewrites its title, summary, body, validity or status under
+  the same id) now goes live only when it cites a session the fact does not
+  already cite, observed after every session the fact cites. Receipts the two
+  share support the current value, not the change, so keeping October's
+  receipt and adding an August one does not let "3 days" become "7 days".
+- Restating the same value under a new id retires the old entry too, so it
+  must carry the old entry's receipts or cite newer evidence (or, when neither
+  record cites any session, stay in the same scope: nothing can be lost);
+  otherwise it would move the fact's evidence time backwards and is held like
+  a change. New facts, same-id updates that keep the value (adding receipts,
+  entities or other metadata) and changes backed by newer evidence are not
+  affected.
+- A local write of an id that the cross-device overlay also has keeps the
+  overlay copy's receipts and is dated no earlier than it, so the copy readers
+  see never loses evidence. A `supersedes` from a different id cannot retire a
+  fact readers see from another device (both values would stay current), so
+  `memory-write`, `memory-propose` and `memory-approve` refuse it and name the
+  same-id path. Gated facts from another device stay gated.
+- Observation time is computed by the plugin from the session indexes: the
+  device's spool index and, when present, the cross-device index on main.
+  When both carry a session, a current fact's evidence reaches as far as the
+  later copy, while a change counts only this device's own copy (another
+  device's continuation of that session cannot prove what was seen here). A
+  cited session counts only when
+  exactly one session identity (tool + id) of the entry's project matches it —
+  a row without a valid time still counts as an identity — and the project is
+  the one the entry is persisted with (derived from its id when omitted).
+  Legacy short ids resolve by prefix or by the short id the index recorded
+  (Codex short ids are tails), only when unique.
+  `validFrom`/`validTo` (validity), `createdAt`/`updatedAt` (write time) and
+  the text of a session id are never used.
+- When the fact's own evidence time is unknown (no receipts, or a receipt
+  without a verified time), no change to its value can be shown to be newer,
+  so the fact keeps its value and the change waits for review.
+- A refused batch writes nothing, and the error lists the held items by
+  index. Each batch is checked against the state its earlier items leave
+  (receipts merged, superseded targets retired) and against the fact readers
+  see in the merged local + cross-device view, so one batch and the same
+  items over several calls reach the same decision.
+- `memory-propose` accepts the changes `memory-write` holds, records both
+  observation times and the target's version, and keeps one pending proposal
+  per target: a different change for a target that already has one is
+  refused (also when two processes race for the slot; the slot is published
+  by an exclusive link and never overwritten), and re-proposing the identical
+  change is a no-op that keeps the first record. The recorded version covers
+  every row approval can change — the proposed entry's id and the fact it
+  supersedes — as readers see them. `memory-diff` compares against the merged
+  view, recomputes the times and names any row that changed while the
+  proposal waited; `memory-approve` then requires `--confirm-target <version>`
+  for the version the reviewer saw. A proposal queued without a version is
+  shown as not verified and needs the same confirmation.
+- Recall and `memory-query` recency, and the primer's recency tiebreak, use the
+  write time capped at the fully verified observation time, so a late import
+  of an old observation no longer ranks as recent. Session lookups are cached.
+- The digest and retro skills describe the split: write the rest, propose only
+  the held items, never alter `sourceSessions` to get past the check.
+- No memory field or status was added, so older clients read the store as
+  before. Proposals gain optional `evidence` and `targetVersion` fields, and
+  the `memory-write` report an optional `timeOrder` field.
+
 ## 0.22.10 — 2026-11-23
 
 ### Stop recording weak Chinese matches as used

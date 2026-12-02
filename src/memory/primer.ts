@@ -1,6 +1,7 @@
 import type { MemoryEntry, MemoryType } from "./types.js";
 import { isArchived } from "./score.js";
 import { calendarDate } from "./dates.js";
+import { rankingTime, type SessionTimes } from "./evidence-time.js";
 
 /** Per-section entry cap so a huge project can't blow the session-start token
  *  budget. Sections render their top-N; the overflow is surfaced (not silent). */
@@ -27,13 +28,20 @@ function num(v: unknown, dflt: number): number {
  *  subjective LLM `importance` integer: importance, then confidence, then
  *  recency (updatedAt), then title — so a shaky or stale entry can't crowd out a
  *  solid one near the truncation cap (issues #19/#21). */
-function eligible(entries: MemoryEntry[], type: MemoryType, project: string, now: string): MemoryEntry[] {
+function eligible(entries: MemoryEntry[], type: MemoryType, project: string, now: string, sessionTimes?: SessionTimes): MemoryEntry[] {
   // Round-24: expiry compares CALENDAR DATES through the shared helper, so a
   // same-day ISO TIMESTAMP validTo is expired here exactly as it is to
   // planArchival / memory-lint / recall (raw strings sorted it AFTER the plain
   // `YYYY-MM-DD` now and kept it in the primer). An unparseable validTo yields
   // null and is KEPT — it can't be proven past.
   const nowDate = calendarDate(now) ?? now;
+  // Each entry's capped time is computed once, not inside the comparator.
+  const signal = new Map<MemoryEntry, number>();
+  const signalOf = (e: MemoryEntry): number => {
+    let t = signal.get(e);
+    if (t === undefined) { t = (sessionTimes ? rankingTime(e, sessionTimes) : null) ?? -Infinity; signal.set(e, t); }
+    return t;
+  };
   return entries
     .filter((e) => e.status !== "superseded" && !isArchived(e) && e.type === type)
     .filter((e) => { const v = calendarDate(e.validTo); return v === null || v > nowDate; })
@@ -46,7 +54,7 @@ function eligible(entries: MemoryEntry[], type: MemoryType, project: string, now
     .sort((a, b) =>
       num(b.importance, 0) - num(a.importance, 0) ||
       num(b.confidence, 0.5) - num(a.confidence, 0.5) ||
-      (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0) ||
+      (sessionTimes ? Math.sign(signalOf(b) - signalOf(a)) || 0 : (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0)) ||
       a.title.localeCompare(b.title));
 }
 
@@ -104,6 +112,8 @@ export function renderPrimer(
   opts: {
     maxPerSection?: number; now?: string; compact?: boolean; maxChars?: number;
     coreBody?: (entry: MemoryEntry) => string | null;
+    /** Spool observation times for the recency tiebreak (see rankingTime). */
+    sessionTimes?: SessionTimes;
   } = {},
 ): string {
   const raw = opts.maxPerSection ?? MAX_PER_SECTION;
@@ -112,7 +122,7 @@ export function renderPrimer(
   const compact = opts.compact === true;
   const head = `# Project memory: ${project}\n\n> Auto-generated primer. The agent should treat this as already-known project context.\n`;
   const make = (title: string, type: MemoryType, shape: Shape): Section =>
-    ({ title, all: eligible(entries, type, project, now), shape, picks: new Map(), bodies: new Map() });
+    ({ title, all: eligible(entries, type, project, now, opts.sessionTimes), shape, picks: new Map(), bodies: new Map() });
   const core = make("Core rules", "core", "summary");
   const facts = make("Project facts", "semantic", compact ? "title" : "summary");
   const procedures = make("Procedures & gotchas", "procedural", compact ? "title" : "summary");

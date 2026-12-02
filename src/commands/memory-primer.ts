@@ -1,4 +1,5 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
+import { loadSessionTimes } from "../memory/evidence-time.js";
 import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { resolveMemoryView } from "../memory/source-resolver.js";
 import { renderPrimer, HOOK_PRIMER_MAX_CHARS } from "../memory/primer.js";
@@ -24,6 +25,7 @@ export async function memoryPrimerCmd(opts: MemoryPrimerOptions): Promise<void> 
     const view = resolveMemoryView(cfg.repoPath);
     const primer = renderPrimer(project, Object.values(view.entries), {
       compact: true, maxChars: HOOK_PRIMER_MAX_CHARS, coreBody: bodyLoader(view),
+      sessionTimes: loadSessionTimes(cfg.repoPath),
     });
     if (primer.trim()) process.stdout.write(primer);
   } catch {

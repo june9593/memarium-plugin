@@ -6,8 +6,16 @@ import { readProposal, deleteProposal } from "../memory/proposal-store.js";
 import { assertNoSymlinkedComponent } from "../qa/path-guard.js";
 import { isSafePathSegment } from "../memory/gate.js";
 import type { MemoryEntry } from "../memory/types.js";
+import {
+  checkOverlaySupersedes, combinedVersion, describeOverlaySupersede, loadFactState, rowVersions,
+} from "../memory/evidence-time.js";
 
-export interface MemoryApproveOptions { id?: string; }
+export interface MemoryApproveOptions {
+  id?: string;
+  /** The target's current version, as memory-diff shows it, when the reviewer
+   *  approves over a target that changed after the proposal was queued. */
+  confirmTarget?: string;
+}
 export interface MemoryApproveReport {
   applied: number; written: number; superseded: number;
   primersRefreshed: string[]; path: string;
@@ -49,9 +57,43 @@ export async function memoryApproveCmd(opts: MemoryApproveOptions): Promise<Memo
   const prop = readProposal(cfg.repoPath, opts.id);
   if (!prop) throw new Error(`memory-approve: no pending proposal for "${opts.id}"`);
 
+  const state = loadFactState(cfg.repoPath);
+
+  // A different id cannot retire a fact readers see from another device: the
+  // proposal stays queued, and the same-id path is named.
+  const crossDevice = checkOverlaySupersedes([prop.proposal], state);
+  if (crossDevice.length > 0) {
+    throw new Error(`memory-approve: nothing was applied — ${describeOverlaySupersede(crossDevice[0]!)}; reject this proposal and propose the change under that id`);
+  }
+
+  // The reviewer judged the proposal against the rows as they were when it was
+  // queued: the entry's own id and the fact it supersedes. If any of them
+  // changed since (a newer fact landed, another approval, a sibling device), or
+  // no version was recorded (queued before 0.22.11), applying could overwrite a
+  // version nobody reviewed: refuse unless the reviewer confirms the CURRENT one.
+  const rows = rowVersions(state, prop.proposal.entry);
+  const now = combinedVersion(rows);
+  const recorded = typeof prop.targetVersion === "string" ? prop.targetVersion : null;
+  if (recorded !== now && opts.confirmTarget !== now) {
+    const was = prop.targetRows && typeof prop.targetRows === "object" ? prop.targetRows : null;
+    const changed = Object.keys(rows).filter((id) => !was || was[id] !== rows[id]);
+    const describe = changed.map((id) => {
+      const cur = state.view[id];
+      return `${id}: ${cur ? `"${cur.summary}" [${cur.status}]` : "absent"}`;
+    }).join("; ");
+    throw new Error(
+      `memory-approve: nothing was applied — ` +
+      (recorded === null
+        ? `"${prop.targetKey}" was queued without a version (before 0.22.11), so whether its rows changed cannot be checked`
+        : `rows this proposal changes were updated after it was queued`) +
+      ` (now: ${describe}; current version ${now}). Review them with memory-diff --id ${prop.targetKey}, then run ` +
+      `memory-approve --id ${prop.targetKey} --confirm-target ${now} to apply over this version, or memory-reject it.`,
+    );
+  }
+
   // Controlled apply: call the gate-agnostic primitive directly (no gate
   // pre-check). This is the ONLY caller permitted to apply a gated change.
-  const report = applyMemoryItems(cfg.repoPath, [prop.proposal]);
+  const report = applyMemoryItems(cfg.repoPath, [prop.proposal], { overlay: state.overlay });
 
   // Dequeue BEFORE refreshing primers: if primer refresh throws (e.g. a
   // symlinked _primer trips the guard), the proposal is already removed so a

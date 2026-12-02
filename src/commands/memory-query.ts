@@ -1,4 +1,5 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
+import { loadSessionTimes } from "../memory/evidence-time.js";
 import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { resolveMemoryView } from "../memory/source-resolver.js";
 import { scoreMemories, isArchived, usedIds, type ScoredMemory } from "../memory/score.js";
@@ -56,8 +57,9 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   const usage = loadUsage(cfg.repoPath);
   overlayUsage(entries, usage);
 
+  const sessionTimes = loadSessionTimes(cfg.repoPath);
   const scoreQuery = {
-    project, text: opts.q ?? "", type: isType(opts.type), now,
+    project, text: opts.q ?? "", type: isType(opts.type), now, sessionTimes,
   };
   const scored = scoreMemories(entries, scoreQuery);
 
@@ -69,7 +71,7 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   // stale, local-only snapshot of a cross-device render (P0b detail B).
   let primer = "";
   if (project) {
-    primer = renderPrimer(project, entries);
+    primer = renderPrimer(project, entries, { sessionTimes });
   }
 
   // Archived is out of recall on ALL read surfaces — exclude it here too. An

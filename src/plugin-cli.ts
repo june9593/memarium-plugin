@@ -225,9 +225,10 @@ export async function run(argv: string[]) {
   program.command("memory-approve")
     .description("Apply a pending local memory proposal to live memory, delete the proposal, and refresh affected primers.")
     .requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)")
-    .action(async (o: { id: string }) => {
+    .option("--confirm-target <version>", "apply although the target changed after queuing; the current version memory-diff shows")
+    .action(async (o: { id: string; confirmTarget?: string }) => {
       const { memoryApproveCmd } = await import("./commands/memory-approve.js");
-      const r = await memoryApproveCmd({ id: o.id });
+      const r = await memoryApproveCmd({ id: o.id, confirmTarget: o.confirmTarget });
       console.log(JSON.stringify(r));
     });
 

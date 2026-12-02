@@ -527,8 +527,38 @@ interface PlannedItem {
  *  missing from the index. Preflight is order-aware: an item may supersede an
  *  entry created earlier in the same batch. Paths are derived, never trusted.
  *  Knows NOTHING about the gate. */
-export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[]): MemoryApplyReport {
+/** The leak guard over what a batch will actually persist: each item's own
+ *  fields plus the prior same-id row's sourceFiles that the continuation upsert
+ *  unions back in. Exported so memory-write can report a leak before any other
+ *  refusal; applyMemoryItems runs it again at the shared sink. */
+export function assertNoMergedLeak(
+  live: Record<string, MemoryEntry>, items: MemoryApplyItem[], label: string,
+  overlay: Readonly<Record<string, MemoryEntry>> = {},
+): void {
+  const files = (e: MemoryEntry | undefined) => (e && Array.isArray(e.sourceFiles) ? e.sourceFiles : []);
+  assertNoBlockingLeak(
+    items.map(({ entry, body }) => {
+      const ownFiles = Array.isArray(entry.sourceFiles) ? entry.sourceFiles : [];
+      return {
+        entry: { id: entry.id, title: entry.title, summary: entry.summary, entities: entry.entities,
+          sourceFiles: [...ownFiles, ...files(live[entry.id]), ...files(overlay[entry.id])] },
+        body,
+      };
+    }),
+    label,
+  );
+}
+
+export interface MemoryApplyOptions {
+  /** The cross-device overlay's rows (read-only). A local write of an id the
+   *  overlay also has keeps that copy's receipts, and is dated no earlier than
+   *  it, so the merged view shows the copy this write produced. */
+  overlay?: Readonly<Record<string, MemoryEntry>>;
+}
+
+export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[], opts: MemoryApplyOptions = {}): MemoryApplyReport {
   const idx = loadMemoryIndex(repoPath);
+  const overlay = opts.overlay ?? {};
 
   // Fail-closed leak guard at the shared apply sink: this is the ONE chokepoint
   // both memory-write and memory-approve funnel through, so enforcing here also
@@ -541,18 +571,7 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[]): Me
   // continuation-upsert below (`uni(entry.sourceFiles, prior.sourceFiles)`) folds
   // back in. Otherwise a clean update could re-absorb a pre-filter leaky path
   // from the prior entry and persist it.
-  assertNoBlockingLeak(
-    items.map(({ entry, body }) => {
-      const prior = idx.entries[entry.id];
-      const priorFiles = prior && Array.isArray(prior.sourceFiles) ? prior.sourceFiles : [];
-      const ownFiles = Array.isArray(entry.sourceFiles) ? entry.sourceFiles : [];
-      return {
-        entry: { id: entry.id, title: entry.title, summary: entry.summary, entities: entry.entities, sourceFiles: [...ownFiles, ...priorFiles] },
-        body,
-      };
-    }),
-    "memory-apply",
-  );
+  assertNoMergedLeak(idx.entries, items, "memory-apply", overlay);
 
   const memRoot = resolve(join(repoPath, "memory"));
 
@@ -761,6 +780,21 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[]): Me
         entry.sourceSessions = uni(entry.sourceSessions, prior.sourceSessions);
         entry.sourceFiles = uni(entry.sourceFiles, prior.sourceFiles);
         entry.sourceCommits = uni(entry.sourceCommits, prior.sourceCommits);
+      }
+      // The same id in the cross-device overlay: this write becomes the local
+      // copy readers see in place of it, so it keeps that copy's receipts (its
+      // evidence time must not regress) and is dated no earlier than it (a
+      // copy dated earlier would stay hidden behind the overlay's).
+      const remote = overlay[entry.id];
+      if (remote) {
+        const uni = (next: string[], prev: unknown) =>
+          Array.from(new Set([...(Array.isArray(prev) ? prev : []), ...next]));
+        entry.sourceSessions = uni(entry.sourceSessions, remote.sourceSessions);
+        entry.sourceFiles = uni(entry.sourceFiles, remote.sourceFiles);
+        entry.sourceCommits = uni(entry.sourceCommits, remote.sourceCommits);
+        const remoteDay = calendarDate(remote.updatedAt);
+        const ownDay = calendarDate(entry.updatedAt);
+        if (remoteDay !== null && (ownDay === null || ownDay < remoteDay)) entry.updatedAt = String(remote.updatedAt);
       }
 
       // Supersede-target flip — ARCHIVAL-AWARE (round-20/25). Same symmetric rule
