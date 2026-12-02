@@ -8,6 +8,9 @@ import { resolveMemoryView } from "../memory/source-resolver.js";
 import { isOverlayConflict } from "../memory/overlay-conflict.js";
 import { writeMemoryEntryFile, assertMemoryBodyRecoverable, isRewritableEntry, snapshotMemoryEntryFile, rollbackMemoryWrites } from "../memory/apply.js";
 import type { MemoryEntry } from "../memory/types.js";
+import { listProposals } from "../memory/proposal-store.js";
+import { affectedRows } from "../memory/evidence-time.js";
+import type { ArchivePlan } from "../memory/archive.js";
 
 export interface MemoryArchiveOptions {
   /** Accepted for CLI symmetry with the other memory-* commands. Archive plans
@@ -113,12 +116,26 @@ export async function memoryArchiveCmd(opts: MemoryArchiveOptions): Promise<void
     }
   }
 
-  const plan = planArchival(localWinners, usage, { now, ...ARCHIVE_DEFAULTS, knownSessions });
+  // Rows a pending local proposal would change (its own id and the fact it
+  // supersedes): a human is deciding about them, so they are not archived
+  // until the proposal is approved or rejected. Unreadable proposal files are
+  // skipped by listProposals.
+  const pendingTargets = new Set<string>();
+  for (const p of listProposals(cfg.repoPath)) {
+    if (typeof p.targetKey === "string") pendingTargets.add(p.targetKey);
+    const entry = p.proposal?.entry;
+    if (entry && typeof entry.id === "string") for (const id of affectedRows(entry)) pendingTargets.add(id);
+  }
+
+  const plan = planArchival(localWinners, usage, { now, ...ARCHIVE_DEFAULTS, knownSessions, pendingTargets });
 
   if (!opts.apply) {
     if (opts.json) console.log(JSON.stringify(plan, null, 2));
-    else if (plan.archive.length === 0) console.log("nothing to archive");
-    else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
+    else {
+      if (plan.archive.length === 0) console.log("nothing to archive");
+      else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
+      plan.held.forEach((h) => console.log(`keep    ${h.id}  (${h.reason}; ${heldWhy(h)})`));
+    }
     return;
   }
 
@@ -184,5 +201,12 @@ export async function memoryArchiveCmd(opts: MemoryArchiveOptions): Promise<void
       rollbackMemoryWrites("memory-archive: index save failed", snapshots, err);
     }
   }
-  console.log(opts.json ? JSON.stringify({ archived }) : `archived ${archived}`);
+  console.log(opts.json ? JSON.stringify({ archived, held: plan.held }) : `archived ${archived}`);
+  if (!opts.json) for (const h of plan.held) console.warn(`memory-archive: kept ${h.id} (${h.reason}; ${heldWhy(h)})`);
+}
+
+function heldWhy(h: ArchivePlan["held"][number]): string {
+  return h.because === "pending-proposal"
+    ? "a pending proposal would change it — approve or reject it first"
+    : "its source sessions are not in this device's index; review it with memory-lint";
 }

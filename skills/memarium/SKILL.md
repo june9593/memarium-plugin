@@ -456,7 +456,12 @@ Then run archival (automatic memory hygiene):
 ```
 
 This flips stale/unused memories to `status:archived` (out of recall) — aggressive
-and AUTOMATIC by design. It is safe because: (1) core/pinned are NEVER archived;
+and AUTOMATIC by design. It keeps two kinds of memory active and lists them as
+`kept`: anything a pending proposal would change (approve or reject the
+proposal first), and a semantic/procedural rule whose source sessions are not in
+this device's index (a missing source is not evidence the rule is wrong; review
+it with `memory-lint`). Mention the kept ones in your summary; do not rewrite
+them just to attach a receipt. It is safe because: (1) core/pinned are NEVER archived;
 (2) nothing is deleted — archived `.md` stay git-tracked and restorable via
 `memory-unarchive <id>`; (3) a wrongly-archived memory resurfaces on demand — recall
 surfaces strong archived matches in a read-only "cold storage" section (R2). This

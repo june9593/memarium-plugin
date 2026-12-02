@@ -18519,31 +18519,39 @@ function planArchival(entries, usage, opts) {
     if (!chosen.has(id)) chosen.set(id, reason);
   };
   const nowDate = calendarDate(opts.now) ?? opts.now;
-  for (const e of entries) {
-    if (!archivable(e)) continue;
-    if (e.status === "superseded") {
-      pick2(e.id, "superseded-cleanup");
-      continue;
-    }
+  const pending = opts.pendingTargets ?? /* @__PURE__ */ new Set();
+  const held = /* @__PURE__ */ new Map();
+  const hold = (id, reason, because) => {
+    if (!held.has(id)) held.set(id, { id, reason, because });
+  };
+  const ruleFor = (e) => {
+    if (e.status === "superseded") return { reason: "superseded-cleanup", sourceMissing: false };
     const validToDate = calendarDate(e.validTo);
-    if (validToDate !== null && validToDate <= nowDate) {
-      pick2(e.id, "expired");
-      continue;
-    }
+    if (validToDate !== null && validToDate <= nowDate) return { reason: "expired", sourceMissing: false };
     if (e.type === "episodic" && daysBetween2(opts.now, e.updatedAt) > opts.episodicMaxAgeDays) {
-      pick2(e.id, `stale-episodic:>${opts.episodicMaxAgeDays}d`);
-      continue;
+      return { reason: `stale-episodic:>${opts.episodicMaxAgeDays}d`, sourceMissing: false };
     }
-    if (opts.knownSessions !== void 0 && Array.isArray(e.sourceSessions) && e.sourceSessions.length > 0 && isStaleProvenance(e.sourceSessions, opts.knownSessions)) {
-      pick2(e.id, "stale-provenance");
-      continue;
-    }
+    const sourceMissing = opts.knownSessions !== void 0 && Array.isArray(e.sourceSessions) && e.sourceSessions.length > 0 && isStaleProvenance(e.sourceSessions, opts.knownSessions);
+    if (sourceMissing && !DURABLE_TYPES.has(e.type)) return { reason: "stale-provenance", sourceMissing };
     const count = usage[e.id]?.count ?? e.accessCount ?? 0;
     const imp = importanceOf(e);
     if ((e.type === "semantic" || e.type === "procedural") && count === 0 && imp !== null && imp <= opts.unusedMaxImportance && daysBetween2(opts.now, e.updatedAt) > opts.unusedMinAgeDays) {
-      pick2(e.id, "unused-low-value");
+      return { reason: "unused-low-value", sourceMissing };
+    }
+    return { reason: null, sourceMissing };
+  };
+  for (const e of entries) {
+    if (!archivable(e)) continue;
+    const { reason, sourceMissing } = ruleFor(e);
+    if (reason !== null && pending.has(e.id)) {
+      hold(e.id, reason, "pending-proposal");
       continue;
     }
+    if (reason !== null) {
+      pick2(e.id, reason);
+      continue;
+    }
+    if (sourceMissing) hold(e.id, "stale-provenance", "source-not-indexed");
   }
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const { a, b: b2 } of nearDuplicatePairs(entries, 0.8, /* @__PURE__ */ new Set(["active", "pinned"]))) {
@@ -18560,12 +18568,20 @@ function planArchival(entries, usage, opts) {
       loser = ta <= tb ? ea : eb;
     }
     const winner = loser === ea ? eb : ea;
-    if (chosen.has(winner.id)) continue;
-    if (archivable(loser)) chosen.set(loser.id, `near-duplicate-of:${winner.id}`);
+    if (chosen.has(winner.id) || held.get(winner.id)?.because === "pending-proposal") continue;
+    if (!archivable(loser)) continue;
+    if (pending.has(loser.id)) {
+      hold(loser.id, `near-duplicate-of:${winner.id}`, "pending-proposal");
+      continue;
+    }
+    chosen.set(loser.id, `near-duplicate-of:${winner.id}`);
   }
-  return { archive: [...chosen].map(([id, reason]) => ({ id, reason })) };
+  return {
+    archive: [...chosen].map(([id, reason]) => ({ id, reason })),
+    held: [...held.values()].filter((h2) => !chosen.has(h2.id))
+  };
 }
-var ARCHIVE_DEFAULTS;
+var ARCHIVE_DEFAULTS, DURABLE_TYPES;
 var init_archive = __esm({
   "src/memory/archive.ts"() {
     "use strict";
@@ -18573,6 +18589,7 @@ var init_archive = __esm({
     init_known_sessions();
     init_dates();
     ARCHIVE_DEFAULTS = { episodicMaxAgeDays: 90, unusedMinAgeDays: 60, unusedMaxImportance: 2 };
+    DURABLE_TYPES = /* @__PURE__ */ new Set(["semantic", "procedural"]);
   }
 });
 
@@ -18691,11 +18708,20 @@ async function memoryArchiveCmd(opts) {
       console.warn(`memory-archive: skipped ${skippedOverlay} id(s) in a cross-device conflict (a sibling holds a newer or divergent same-day copy)`);
     }
   }
-  const plan = planArchival(localWinners, usage, { now: now2, ...ARCHIVE_DEFAULTS, knownSessions });
+  const pendingTargets = /* @__PURE__ */ new Set();
+  for (const p2 of listProposals(cfg.repoPath)) {
+    if (typeof p2.targetKey === "string") pendingTargets.add(p2.targetKey);
+    const entry = p2.proposal?.entry;
+    if (entry && typeof entry.id === "string") for (const id of affectedRows(entry)) pendingTargets.add(id);
+  }
+  const plan = planArchival(localWinners, usage, { now: now2, ...ARCHIVE_DEFAULTS, knownSessions, pendingTargets });
   if (!opts.apply) {
     if (opts.json) console.log(JSON.stringify(plan, null, 2));
-    else if (plan.archive.length === 0) console.log("nothing to archive");
-    else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
+    else {
+      if (plan.archive.length === 0) console.log("nothing to archive");
+      else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
+      plan.held.forEach((h2) => console.log(`keep    ${h2.id}  (${h2.reason}; ${heldWhy(h2)})`));
+    }
     return;
   }
   const planned = [];
@@ -18725,7 +18751,11 @@ async function memoryArchiveCmd(opts) {
       rollbackMemoryWrites("memory-archive: index save failed", snapshots, err);
     }
   }
-  console.log(opts.json ? JSON.stringify({ archived }) : `archived ${archived}`);
+  console.log(opts.json ? JSON.stringify({ archived, held: plan.held }) : `archived ${archived}`);
+  if (!opts.json) for (const h2 of plan.held) console.warn(`memory-archive: kept ${h2.id} (${h2.reason}; ${heldWhy(h2)})`);
+}
+function heldWhy(h2) {
+  return h2.because === "pending-proposal" ? "a pending proposal would change it \u2014 approve or reject it first" : "its source sessions are not in this device's index; review it with memory-lint";
 }
 var init_memory_archive = __esm({
   "src/commands/memory-archive.ts"() {
@@ -18739,6 +18769,8 @@ var init_memory_archive = __esm({
     init_source_resolver();
     init_overlay_conflict();
     init_apply();
+    init_proposal_store();
+    init_evidence_time();
   }
 });
 
