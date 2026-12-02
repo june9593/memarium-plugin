@@ -157,6 +157,34 @@ export function readProposal(repoPath: string, idOrKey: string): MemoryProposal 
   try { return JSON.parse(readFileSync(file, "utf8")) as MemoryProposal; } catch { return null; }
 }
 
+export interface ProposalScan {
+  proposals: MemoryProposal[];
+  /** Queue files that cannot be read as a proposal with a target (torn or
+   *  malformed JSON): the queue cannot be shown to be complete. */
+  unreadable: string[];
+}
+
+/** Every queue file, split into readable proposals and unreadable ones. */
+export function scanProposals(repoPath: string): ProposalScan {
+  const dir = proposalsDir(repoPath);
+  guardQueuePath(dir);
+  if (!existsSync(dir)) return { proposals: [], unreadable: [] };
+  const proposals: MemoryProposal[] = [], unreadable: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    guardQueuePath(file);
+    try {
+      const p = JSON.parse(readFileSync(file, "utf8")) as MemoryProposal;
+      if (p && typeof p.targetKey === "string" && typeof p.proposal?.entry?.id === "string") proposals.push(p);
+      else unreadable.push(name);
+    } catch {
+      unreadable.push(name);
+    }
+  }
+  return { proposals, unreadable };
+}
+
 export function listProposals(repoPath: string): MemoryProposal[] {
   const dir = proposalsDir(repoPath);
   guardQueuePath(dir);

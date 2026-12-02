@@ -18315,6 +18315,25 @@ function readProposal(repoPath, idOrKey) {
     return null;
   }
 }
+function scanProposals(repoPath) {
+  const dir = proposalsDir(repoPath);
+  guardQueuePath(dir);
+  if (!existsSync22(dir)) return { proposals: [], unreadable: [] };
+  const proposals = [], unreadable = [];
+  for (const name of readdirSync5(dir).sort()) {
+    if (!name.endsWith(".json")) continue;
+    const file = join25(dir, name);
+    guardQueuePath(file);
+    try {
+      const p2 = JSON.parse(readFileSync22(file, "utf8"));
+      if (p2 && typeof p2.targetKey === "string" && typeof p2.proposal?.entry?.id === "string") proposals.push(p2);
+      else unreadable.push(name);
+    } catch {
+      unreadable.push(name);
+    }
+  }
+  return { proposals, unreadable };
+}
 function listProposals(repoPath) {
   const dir = proposalsDir(repoPath);
   guardQueuePath(dir);
@@ -18522,7 +18541,9 @@ function planArchival(entries, usage, opts) {
   const pending = opts.pendingTargets ?? /* @__PURE__ */ new Set();
   const held = /* @__PURE__ */ new Map();
   const hold = (id, reason, because) => {
-    if (!held.has(id)) held.set(id, { id, reason, because });
+    const had = held.get(id);
+    if (had && (had.because === "pending-proposal" || because !== "pending-proposal")) return;
+    held.set(id, { id, reason, because });
   };
   const ruleFor = (e) => {
     if (e.status === "superseded") return { reason: "superseded-cleanup", sourceMissing: false };
@@ -18708,19 +18729,30 @@ async function memoryArchiveCmd(opts) {
       console.warn(`memory-archive: skipped ${skippedOverlay} id(s) in a cross-device conflict (a sibling holds a newer or divergent same-day copy)`);
     }
   }
+  const queue = scanProposals(cfg.repoPath);
+  if (queue.unreadable.length > 0) {
+    const msg = `memory-archive: the pending-proposal queue has ${queue.unreadable.length} unreadable file(s) (${queue.unreadable.join(", ")}); a queued decision may protect a memory this run would archive, so ${opts.apply ? "nothing was archived" : "this plan may archive one"}. Repair the file, or remove it with memory-reject --id <file name without .json>, then re-run.`;
+    if (opts.apply) throw new Error(msg);
+    console.warn(msg);
+  }
   const pendingTargets = /* @__PURE__ */ new Set();
-  for (const p2 of listProposals(cfg.repoPath)) {
+  for (const p2 of queue.proposals) {
     if (typeof p2.targetKey === "string") pendingTargets.add(p2.targetKey);
     const entry = p2.proposal?.entry;
     if (entry && typeof entry.id === "string") for (const id of affectedRows(entry)) pendingTargets.add(id);
   }
   const plan = planArchival(localWinners, usage, { now: now2, ...ARCHIVE_DEFAULTS, knownSessions, pendingTargets });
+  const project = opts.cwd ? resolveProjectFromCwd(opts.cwd, cfg.repoPath) : null;
+  const held = project === null ? plan.held : plan.held.filter((h2) => {
+    const scope = idx.entries[h2.id]?.scope;
+    return scope === `project:${project}` || scope === "global" || scope === "user";
+  });
   if (!opts.apply) {
-    if (opts.json) console.log(JSON.stringify(plan, null, 2));
+    if (opts.json) console.log(JSON.stringify({ ...plan, held, ...queue.unreadable.length ? { queueUnreadable: queue.unreadable } : {} }, null, 2));
     else {
       if (plan.archive.length === 0) console.log("nothing to archive");
       else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
-      plan.held.forEach((h2) => console.log(`keep    ${h2.id}  (${h2.reason}; ${heldWhy(h2)})`));
+      held.forEach((h2) => console.log(`keep    ${h2.id}  (${h2.reason}; ${heldWhy(h2)})`));
     }
     return;
   }
@@ -18751,8 +18783,8 @@ async function memoryArchiveCmd(opts) {
       rollbackMemoryWrites("memory-archive: index save failed", snapshots, err);
     }
   }
-  console.log(opts.json ? JSON.stringify({ archived, held: plan.held }) : `archived ${archived}`);
-  if (!opts.json) for (const h2 of plan.held) console.warn(`memory-archive: kept ${h2.id} (${h2.reason}; ${heldWhy(h2)})`);
+  console.log(opts.json ? JSON.stringify({ archived, held }) : `archived ${archived}`);
+  if (!opts.json) for (const h2 of held) console.warn(`memory-archive: kept ${h2.id} (${h2.reason}; ${heldWhy(h2)})`);
 }
 function heldWhy(h2) {
   return h2.because === "pending-proposal" ? "a pending proposal would change it \u2014 approve or reject it first" : "its source sessions are not in this device's index; review it with memory-lint";
@@ -18770,6 +18802,7 @@ var init_memory_archive = __esm({
     init_overlay_conflict();
     init_apply();
     init_proposal_store();
+    init_project_resolve();
     init_evidence_time();
   }
 });
@@ -21591,9 +21624,9 @@ async function run(argv) {
     const { memoryLintCmd: memoryLintCmd2 } = await Promise.resolve().then(() => (init_memory_lint(), memory_lint_exports));
     await memoryLintCmd2({ cwd: o2.cwd, json: o2.json, fix: o2.fix });
   });
-  program2.command("memory-archive").description("Archive stale/unused memories out of recall (reversible \u2014 keeps the .md + index row). Dry-run unless --apply.").option("--cwd <path>", "project dir (accepted for symmetry; archive plans store-wide)").option("--json", "emit the structured plan / result JSON instead of a human report").option("--apply", "apply the plan (default: dry-run \u2014 prints the plan, writes nothing)").action(async (o2) => {
+  program2.command("memory-archive").description("Archive stale/unused memories out of recall (reversible \u2014 keeps the .md + index row). Dry-run unless --apply.").option("--cwd <path>", "project dir (default: current dir); scopes the kept list shown \u2014 archive still plans store-wide").option("--json", "emit the structured plan / result JSON instead of a human report").option("--apply", "apply the plan (default: dry-run \u2014 prints the plan, writes nothing)").action(async (o2) => {
     const { memoryArchiveCmd: memoryArchiveCmd2 } = await Promise.resolve().then(() => (init_memory_archive(), memory_archive_exports));
-    await memoryArchiveCmd2({ cwd: o2.cwd, json: o2.json, apply: o2.apply });
+    await memoryArchiveCmd2({ cwd: o2.cwd ?? process.cwd(), json: o2.json, apply: o2.apply });
   });
   program2.command("memory-unarchive").description("Restore an archived memory to its pre-archive status (active, or superseded for a superseded-cleanup archive; clears archivedAt/archivedReason). No-op if the id is unknown or not archived.").argument("<id>", "memory id to restore (e.g. semantic/<project>/<slug>)").option("--cwd <path>", "project dir (accepted for symmetry; the store is resolved from memariumHome())").action(async (id, o2) => {
     const { memoryUnarchiveCmd: memoryUnarchiveCmd2 } = await Promise.resolve().then(() => (init_memory_unarchive(), memory_unarchive_exports));

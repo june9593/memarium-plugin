@@ -115,7 +115,13 @@ export function planArchival(entries: MemoryEntry[], usage: UsageMap, opts: Arch
 
   const pending = opts.pendingTargets ?? new Set<string>();
   const held = new Map<string, HeldEntry>();
-  const hold = (id: string, reason: string, because: HeldEntry["because"]) => { if (!held.has(id)) held.set(id, { id, reason, because }); };
+  // A pending proposal is the protection that changes the outcome, so it is the
+  // reason reported even when the row is also missing its source.
+  const hold = (id: string, reason: string, because: HeldEntry["because"]) => {
+    const had = held.get(id);
+    if (had && (had.because === "pending-proposal" || because !== "pending-proposal")) return;
+    held.set(id, { id, reason, because });
+  };
 
   // The per-entry rules, first match wins. Returns the matching reason (or null)
   // and whether the entry's every source session is missing from the index.

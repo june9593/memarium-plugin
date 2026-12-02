@@ -8,14 +8,15 @@ import { resolveMemoryView } from "../memory/source-resolver.js";
 import { isOverlayConflict } from "../memory/overlay-conflict.js";
 import { writeMemoryEntryFile, assertMemoryBodyRecoverable, isRewritableEntry, snapshotMemoryEntryFile, rollbackMemoryWrites } from "../memory/apply.js";
 import type { MemoryEntry } from "../memory/types.js";
-import { listProposals } from "../memory/proposal-store.js";
+import { scanProposals } from "../memory/proposal-store.js";
+import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { affectedRows } from "../memory/evidence-time.js";
 import type { ArchivePlan } from "../memory/archive.js";
 
 export interface MemoryArchiveOptions {
-  /** Accepted for CLI symmetry with the other memory-* commands. Archive plans
-   *  store-wide (the near-duplicate + stale-provenance rules are inherently
-   *  cross-project), so cwd does not scope the plan today. */
+  /** Archive plans store-wide (the near-duplicate + stale-provenance rules are
+   *  inherently cross-project). When cwd resolves to a project, only the kept
+   *  list shown is scoped to it (plus global/user rules). */
   cwd?: string;
   json?: boolean;
   apply?: boolean;
@@ -120,21 +121,41 @@ export async function memoryArchiveCmd(opts: MemoryArchiveOptions): Promise<void
   // supersedes): a human is deciding about them, so they are not archived
   // until the proposal is approved or rejected. Unreadable proposal files are
   // skipped by listProposals.
+  // A queue file that cannot be read may hold exactly the decision that
+  // protects a memory this run would archive: with an incomplete queue, write
+  // nothing and say so (the queue is left as it is).
+  const queue = scanProposals(cfg.repoPath);
+  if (queue.unreadable.length > 0) {
+    const msg = `memory-archive: the pending-proposal queue has ${queue.unreadable.length} unreadable file(s) ` +
+      `(${queue.unreadable.join(", ")}); a queued decision may protect a memory this run would archive, so ` +
+      `${opts.apply ? "nothing was archived" : "this plan may archive one"}. Repair the file, or remove it with ` +
+      `memory-reject --id <file name without .json>, then re-run.`;
+    if (opts.apply) throw new Error(msg);
+    console.warn(msg);
+  }
   const pendingTargets = new Set<string>();
-  for (const p of listProposals(cfg.repoPath)) {
+  for (const p of queue.proposals) {
     if (typeof p.targetKey === "string") pendingTargets.add(p.targetKey);
     const entry = p.proposal?.entry;
     if (entry && typeof entry.id === "string") for (const id of affectedRows(entry)) pendingTargets.add(id);
   }
 
   const plan = planArchival(localWinners, usage, { now, ...ARCHIVE_DEFAULTS, knownSessions, pendingTargets });
+  // The plan covers the whole store; the kept list shown is scoped to the
+  // project of `cwd` (plus global/user rules) when it resolves to one, so a
+  // single-project digest does not report other projects' rules.
+  const project = opts.cwd ? resolveProjectFromCwd(opts.cwd, cfg.repoPath) : null;
+  const held = project === null ? plan.held : plan.held.filter((h) => {
+    const scope = (idx.entries as Record<string, MemoryEntry | undefined>)[h.id]?.scope;
+    return scope === `project:${project}` || scope === "global" || scope === "user";
+  });
 
   if (!opts.apply) {
-    if (opts.json) console.log(JSON.stringify(plan, null, 2));
+    if (opts.json) console.log(JSON.stringify({ ...plan, held, ...(queue.unreadable.length ? { queueUnreadable: queue.unreadable } : {}) }, null, 2));
     else {
       if (plan.archive.length === 0) console.log("nothing to archive");
       else plan.archive.forEach((a) => console.log(`archive ${a.id}  (${a.reason})`));
-      plan.held.forEach((h) => console.log(`keep    ${h.id}  (${h.reason}; ${heldWhy(h)})`));
+      held.forEach((h) => console.log(`keep    ${h.id}  (${h.reason}; ${heldWhy(h)})`));
     }
     return;
   }
@@ -201,8 +222,8 @@ export async function memoryArchiveCmd(opts: MemoryArchiveOptions): Promise<void
       rollbackMemoryWrites("memory-archive: index save failed", snapshots, err);
     }
   }
-  console.log(opts.json ? JSON.stringify({ archived, held: plan.held }) : `archived ${archived}`);
-  if (!opts.json) for (const h of plan.held) console.warn(`memory-archive: kept ${h.id} (${h.reason}; ${heldWhy(h)})`);
+  console.log(opts.json ? JSON.stringify({ archived, held }) : `archived ${archived}`);
+  if (!opts.json) for (const h of held) console.warn(`memory-archive: kept ${h.id} (${h.reason}; ${heldWhy(h)})`);
 }
 
 function heldWhy(h: ArchivePlan["held"][number]): string {
