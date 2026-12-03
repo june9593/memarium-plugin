@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { scoreMemories, scoreArchived, usedIds, type MemoryQuery } from "../../src/memory/score.js";
 import type { MemoryEntry } from "../../src/memory/types.js";
+import { codeSignals, codeSignalMatcher } from "../../src/memory/tokenize.js";
 
 function e(over: Partial<MemoryEntry>): MemoryEntry {
   return {
@@ -85,6 +86,46 @@ describe("scoreMemories", () => {
     expect(r[0].entry.id).toBe("b-ident");
     expect(r[0].whyRecalled).toContain("keyword×3");
     expect(r[1].whyRecalled).not.toContain("keyword");
+  });
+
+  it("reads identifiers, error names, paths and backtick quotes as code signals, and nothing in plain prose", () => {
+    expect(codeSignals("Why does `decideRetroGate` throw ENOENT in src/qa/score.ts when access_count or COLD_TOP_K hits a TypeError via SourceAdapter and index.qa.json?"))
+      .toEqual(["decideretrogate", "enoent", "src/qa/score.ts", "access_count", "cold_top_k", "typeerror", "sourceadapter", "index.qa.json"]);
+    expect(codeSignals("How does the ranking handle a plain English question? e.g. EDGE, EMPTY or ERROR pages.")).toEqual([]);
+    expect(codeSignals("导入去重怎么做")).toEqual([]);
+  });
+
+  it("takes a lower-case error code, and stops a file name at a further extension but not at a full stop", () => {
+    expect(codeSignalMatcher("enoent 导入失败")("ENOENT when 导入失败")).toBe(1);
+    const hits = codeSignalMatcher("config.json docker-compose.yml");
+    expect([hits("copy config.json.example and docker-compose.yml.example"), hits("edit config.json.")]).toEqual([0, 1]);
+  });
+
+  it("an entry with the query's exact code signal outranks a fresher one matching as many plain words", () => {
+    // [query, code entry, plain entry]: both entries hit the same number of query words.
+    const cases: [string, string, string][] = [
+      ["decideRetroGate quiet close", "decideRetroGate quiet", "quiet close"],
+      ["access_count reset rule", "access_count reset", "reset rule"],
+      ["ENOENT spool import", "ENOENT spool", "spool import"],
+      ["src/qa/score.ts tokenizer", "src/qa/score.ts tokenizer", "tokenizer for qa score ts src"],
+      ["`npm run build` before release", "`npm run build` before release", "release build before npm run"],
+    ];
+    for (const [text, code, plain] of cases) {
+      const r = scoreMemories([
+        e({ id: "code", title: code, updatedAt: "2026-01-01" }),
+        e({ id: "plain", title: plain, updatedAt: "2026-06-09" }),
+      ], Q({ text }));
+      expect(r.map((x) => x.entry.id), text).toEqual(["code", "plain"]);
+      expect(r[0].whyRecalled, text).toContain("code×1");
+    }
+  });
+
+  it("plain English, Chinese and empty queries rank exactly as before (no code bonus)", () => {
+    const entries = [e({ id: "a", title: "ranking order notes" }), e({ id: "b", title: "导入银行流水时去重" })];
+    const why = (text: string) => scoreMemories(entries, Q({ text })).map((x) => `${x.entry.id} ${x.whyRecalled}`);
+    expect(why("How does ranking order work?")).toEqual(["a keyword×2 scope:project", "b scope:project"]);
+    expect(why("导入时怎么去重")).toEqual(["b keyword×2 scope:project", "a scope:project"]);
+    expect(why("")).toEqual(["a scope:project", "b scope:project"]);
   });
 
   it("same-project entries outrank other-project on equal text", () => {

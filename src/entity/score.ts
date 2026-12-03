@@ -1,4 +1,5 @@
 import type { EntityPage, EntityKind } from "./types.js";
+import { tokenize, codeSignalMatcher, CODE_SIGNAL_BONUS } from "../memory/tokenize.js";
 
 export interface EntityQuery {
   project: string | null;   // cwd project slug
@@ -13,10 +14,6 @@ export interface ScoredEntity {
   whyMatched: string;
 }
 
-function tokenize(s: string): string[] {
-  return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t) => t.length > 1);
-}
-
 function isEligible(e: EntityPage, q: EntityQuery): boolean {
   if (q.kind && e.kind !== q.kind) return false;
   // scope: global/user always eligible; project-scoped only for the cwd project
@@ -29,6 +26,7 @@ function isEligible(e: EntityPage, q: EntityQuery): boolean {
 
 export function scoreEntities(entries: EntityPage[], q: EntityQuery): ScoredEntity[] {
   const qTokens = new Set(tokenize(q.text));
+  const codeHits = codeSignalMatcher(q.text);
   const out: ScoredEntity[] = [];
 
   for (const e of entries) {
@@ -38,10 +36,13 @@ export function scoreEntities(entries: EntityPage[], q: EntityQuery): ScoredEnti
 
     // name/alias match: term overlap over title + aliases + relatedEntities
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize(`${e.title} ${e.aliases.join(" ")} ${e.relatedEntities.join(" ")}`));
+      const text = `${e.title} ${e.aliases.join(" ")} ${e.relatedEntities.join(" ")}`;
+      const haystack = new Set(tokenize(text));
       let hits = 0;
       for (const t of qTokens) if (haystack.has(t)) hits++;
       if (hits > 0) { score += hits * 5; why.push(`name×${hits}`); }
+      const code = hits > 0 ? codeHits(text) : 0;
+      if (code > 0) { score += code * CODE_SIGNAL_BONUS; why.push(`code×${code}`); }
     }
 
     // scope: same-project boost

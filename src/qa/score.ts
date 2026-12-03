@@ -1,4 +1,5 @@
 import type { QaEntry, QaKind } from "./types.js";
+import { tokenize, codeSignalMatcher, CODE_SIGNAL_BONUS } from "../memory/tokenize.js";
 
 export interface QaQuery {
   project: string | null;  // cwd project slug
@@ -11,10 +12,6 @@ export interface ScoredQa {
   entry: QaEntry;
   score: number;
   whyMatched: string;
-}
-
-function tokenize(s: string): string[] {
-  return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t) => t.length > 1);
 }
 
 function isEligible(e: QaEntry, q: QaQuery): boolean {
@@ -35,6 +32,7 @@ function recencyBoost(updatedAt: string, now: string): number {
 
 export function scoreQa(entries: QaEntry[], q: QaQuery): ScoredQa[] {
   const qTokens = new Set(tokenize(q.text));
+  const codeHits = codeSignalMatcher(q.text);
   const out: ScoredQa[] = [];
 
   for (const e of entries) {
@@ -43,10 +41,13 @@ export function scoreQa(entries: QaEntry[], q: QaQuery): ScoredQa[] {
     const why: string[] = [];
 
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize(`${e.question} ${e.answerSummary} ${e.tags.join(" ")}`));
+      const text = `${e.question} ${e.answerSummary} ${e.tags.join(" ")}`;
+      const haystack = new Set(tokenize(text));
       let hits = 0;
       for (const t of qTokens) if (haystack.has(t)) hits++;
       if (hits > 0) { score += hits * 5; why.push(`text×${hits}`); }
+      const code = hits > 0 ? codeHits(text) : 0;
+      if (code > 0) { score += code * CODE_SIGNAL_BONUS; why.push(`code×${code}`); }
     }
 
     if (q.project && e.scope === `project:${q.project}`) { score += 4; why.push("scope:project"); }
