@@ -1,6 +1,7 @@
 import type { MemoryEntry, MemoryType } from "./types.js";
 import { calendarDate, epochMs } from "./dates.js";
 import { rankingTime, type SessionTimes } from "./evidence-time.js";
+import { asciiWords, hanPairs, tokenize, codeSignalMatcher, CODE_SIGNAL_BONUS } from "./tokenize.js";
 
 export interface MemoryQuery {
   project: string | null;   // cwd project slug
@@ -19,29 +20,6 @@ export interface ScoredMemory {
   entry: MemoryEntry;
   score: number;
   whyRecalled: string;
-}
-
-function asciiWords(s: string): string[] {
-  return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t) => t.length > 1);
-}
-
-/** ASCII words (length > 1) plus every pair of adjacent Han characters.
- *  Chinese has no spaces, so the ASCII split alone dropped every Chinese word
- *  and a pure-Chinese query scored keyword 0 against everything. Bigrams make
- *  "导入去重" match "导入…去重" without a dictionary. A lone Han character makes
- *  no token. ASCII tokens are unchanged, so English and identifier queries rank
- *  exactly as before. */
-function tokenize(s: string): string[] {
-  return [...asciiWords(s), ...hanPairs(s)];
-}
-
-function hanPairs(s: string): string[] {
-  const pairs: string[] = [];
-  for (const run of s.match(/\p{Script=Han}+/gu) ?? []) {
-    const chars = Array.from(run);
-    for (let i = 0; i + 1 < chars.length; i++) pairs.push(chars[i] + chars[i + 1]);
-  }
-  return pairs;
 }
 
 /** Coerce a possibly-missing/NaN numeric field to a finite number (default 0).
@@ -230,6 +208,7 @@ export function scoreArchived(entries: MemoryEntry[], q: MemoryQuery): ScoredMem
  *  the pinned boost all in one place so both entry points rank identically. */
 function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
   const qTokens = new Set(tokenize(q.text));
+  const codeHits = codeSignalMatcher(q.text);
   const out: ScoredMemory[] = [];
 
   for (const e of list) {
@@ -249,12 +228,17 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
     const why: string[] = [];
 
     // keyword (lexical term-overlap — NOT BM25: no IDF/TF/length-norm, so rare
-    // and common tokens weigh equally): presence overlap over title+summary+entities
+    // and common tokens weigh equally): presence overlap over title+summary+entities.
+    // An exact code signal of the query (identifier, path, error name) adds a
+    // small bonus on top of a keyword match; it never makes a match by itself.
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize(keywordText(e)));
+      const text = keywordText(e);
+      const haystack = new Set(tokenize(text));
       let hits = 0;
       for (const t of qTokens) if (haystack.has(t)) hits++;
       if (hits > 0) { score += hits * 5; why.push(`keyword×${hits}`); }
+      const code = hits > 0 ? codeHits(text) : 0;
+      if (code > 0) { score += code * CODE_SIGNAL_BONUS; why.push(`code×${code}`); }
     }
 
     // scope: same-project boost
