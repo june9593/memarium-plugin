@@ -256,13 +256,13 @@ describe("recall (2-stage over typed memory)", () => {
   });
 
   it("what is recorded as used does not depend on how many results are shown", async () => {
-    // 25 memories share only the question tail with the query and outrank the
-    // one SQLite memory, which lands at rank 26; the top five are the same
-    // whether 25 or 26 results are returned.
+    // 25 memories share the question tail and SQLite with the query and outrank
+    // the one memory that shares only SQLite, which lands at rank 26; the top
+    // five are the same whether 25 or 26 results are returned.
     const rows: Record<string, unknown> = {};
     for (let i = 1; i <= 25; i++) {
       rows[`semantic/code-demo/ui-${i}`] = mk({ id: `semantic/code-demo/ui-${i}`, title: `功能${i}是怎么做的`,
-        summary: "界面动效说明。", path: `memory/semantic/code-demo/ui-${i}.md` });
+        summary: "界面动效说明，数据存在 SQLite。", path: `memory/semantic/code-demo/ui-${i}.md` });
     }
     rows["semantic/code-demo/sql"] = mk({ id: "semantic/code-demo/sql", title: "SQLite 持久化实现",
       summary: "使用日志文件。", path: "memory/semantic/code-demo/sql.md" });
