@@ -261,7 +261,10 @@ describe("ranking tolerates malformed collection fields (read path never throws)
     const c = e({ id: "c", title: "totally unrelated" });
     const q = Q({ text: "auth crash", files: ["src/auth.ts"] });
 
-    const baseline = scoreMemories([a, b, c], q).map((x) => [x.entry.id, x.score, x.whyRecalled]);
+    // Keyword weights depend on the whole list, so the baseline holds a
+    // well-formed twin of the corrupt row: the corrupt fields must act as empty.
+    const baseline = scoreMemories([a, b, c, e({ id: "zbad", title: "auth crash" })], q)
+      .filter((x) => x.entry.id !== "zbad").map((x) => [x.entry.id, x.score, x.whyRecalled]);
 
     const bad = corrupt({ id: "zbad", title: "auth crash" }, { entities: {}, sourceCommits: "abc" });
     let mixed: ReturnType<typeof scoreMemories> = [];
@@ -270,6 +273,13 @@ describe("ranking tolerates malformed collection fields (read path never throws)
     // Same rows, same scores, same relative order — the guard is a pure widening.
     expect(mixed.filter((x) => x.entry.id !== "zbad").map((x) => [x.entry.id, x.score, x.whyRecalled]))
       .toEqual(baseline);
+  });
+
+  it("ranks an empty query and malformed title/summary without throwing or matching their junk", () => {
+    const rows = [corrupt({ id: "bad" }, { title: null, summary: { text: "x" } }), e({ id: "ok", title: "auth" })];
+    expect(() => scoreMemories(rows, Q({ text: "" }))).not.toThrow();
+    const r = scoreMemories(rows, Q({ text: "null object auth" }));
+    expect(r.find((x) => x.entry.id === "bad")!.whyRecalled).not.toContain("keyword");
   });
 });
 
@@ -386,5 +396,36 @@ describe("usedIds — which content hits are recorded as used", () => {
     expect(usedIds([h("font", "怎么调整字体", "keyword×1 file×1")], "SQLite 怎么恢复", 5)).toEqual(["font"]);
     expect(usedIds([h("todo", "TODO：修改字体"), h("ledger", "修复重复入账")], "TODO：修复重复入账", 5)).toEqual(["todo", "ledger"]);
     expect(usedIds([h("a", "widget a"), h("b", "widget b")], "widget", 1)).toEqual(["a"]);
+  });
+});
+
+describe("keyword weighting (IDF over the ranked list, mild length norm)", () => {
+  it("lets a rare word outweigh a common one at the same hit count", () => {
+    const common = Array.from({ length: 6 }, (_, i) => e({ id: `common-${i}`, title: `memory note ${i}` }));
+    const r = scoreMemories([...common, e({ id: "rare", title: "sqlite note" })], Q({ text: "sqlite memory" }));
+    expect(r[0]!.entry.id).toBe("rare");
+    expect(r[0]!.whyRecalled).toContain("keyword×1");
+    expect(r[1]!.whyRecalled).toContain("keyword×1");
+  });
+  it("keeps five points per hit, on the hit base, when every matched word is equally rare (one entry)", () => {
+    const [only] = scoreMemories([e({ id: "only", title: "auth crash" })], Q({ text: "auth crash" }));
+    expect(only!.score).toBeCloseTo(3.1 + 2 * 5 + 4 + 1); // base, two hits, same project, importance 1
+  });
+  it("ranks an empty list and entries without text to finite scores", () => {
+    expect(scoreMemories([], Q({ text: "auth" }))).toEqual([]);
+    const r = scoreMemories([e({ id: "a" }), e({ id: "b", title: "auth" })], Q({ text: "auth crash" }));
+    expect(r.map((x) => x.entry.id)).toEqual(["b", "a"]);
+    expect(r.every((x) => Number.isFinite(x.score))).toBe(true);
+  });
+  it("keeps any keyword hit above the importance cap, however common its words", () => {
+    const common = Array.from({ length: 6 }, (_, i) => e({ id: `common-${i}`, title: `memory note ${i}`, importance: 0 }));
+    const vip = e({ id: "vip", title: "unrelated", importance: 10 });
+    const ids = scoreMemories([...common, e({ id: "rare", title: "sqlite" }), vip], Q({ text: "sqlite memory" })).map((x) => x.entry.id);
+    expect(ids.indexOf("common-0")).toBeLessThan(ids.indexOf("vip"));
+  });
+  it("prefers the entry dense in matches over a long one with the same hits", () => {
+    const long = e({ id: "a-long", title: "sqlite recovery", summary: "plus a long tail of other release notes and setup steps" });
+    const r = scoreMemories([long, e({ id: "b-short", title: "sqlite recovery" })], Q({ text: "sqlite recovery" }));
+    expect(r.map((x) => x.entry.id)).toEqual(["b-short", "a-long"]);
   });
 });
