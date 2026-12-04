@@ -13,8 +13,9 @@ import {
 export interface MemoryApproveOptions {
   id?: string;
   /** The target's current version, as memory-diff shows it, when the reviewer
-   *  approves over a target that changed after the proposal was queued. */
-  confirmTarget?: string;
+   *  approves over a target that changed after the proposal was queued. A list
+   *  serves a batch: each proposal still needs its OWN current version in it. */
+  confirmTarget?: string | string[];
 }
 export interface MemoryApproveReport {
   applied: number; written: number; superseded: number;
@@ -74,7 +75,7 @@ export async function memoryApproveCmd(opts: MemoryApproveOptions): Promise<Memo
   const rows = rowVersions(state, prop.proposal.entry);
   const now = combinedVersion(rows);
   const recorded = typeof prop.targetVersion === "string" ? prop.targetVersion : null;
-  if (recorded !== now && opts.confirmTarget !== now) {
+  if (recorded !== now && ![opts.confirmTarget].flat().includes(now)) {
     const was = prop.targetRows && typeof prop.targetRows === "object" ? prop.targetRows : null;
     const changed = Object.keys(rows).filter((id) => !was || was[id] !== rows[id]);
     const describe = changed.map((id) => {
