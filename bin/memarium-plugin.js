@@ -17192,6 +17192,80 @@ var init_render2 = __esm({
   }
 });
 
+// src/commands/entity-write.ts
+var entity_write_exports = {};
+__export(entity_write_exports, {
+  entityWriteCmd: () => entityWriteCmd
+});
+import { existsSync as existsSync17, mkdirSync as mkdirSync10, readFileSync as readFileSync17, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname6, join as join20, resolve as resolve6, sep as sep5 } from "node:path";
+function entityPath(e) {
+  const scopeDir = e.project ?? "_global";
+  const slug = e.id.split("/").pop() ?? e.id;
+  return `memory/entities/${scopeDir}/${slug}.md`;
+}
+function lockedOnDisk(abs) {
+  if (!existsSync17(abs)) return false;
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(readFileSync17(abs, "utf8"));
+  return fm !== null && /^locked:[ \t]*true[ \t]*\r?$/m.test(fm[1]);
+}
+async function entityWriteCmd(opts) {
+  if (!opts.inputPath || !existsSync17(opts.inputPath)) {
+    throw new Error(`entity-write: --input JSON not found: ${opts.inputPath}`);
+  }
+  const items = JSON.parse(readFileSync17(opts.inputPath, "utf8"));
+  const cfg = readPluginConfig();
+  const idx = loadEntityIndex(cfg.repoPath);
+  let written = 0;
+  const paths = [];
+  const skippedLocked = [];
+  for (const { entry, body } of items) {
+    delete entry.locked;
+    if (entry.project === void 0) entry.project = null;
+    const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
+    const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    if (!isDate(entry.createdAt)) entry.createdAt = today;
+    if (!isDate(entry.updatedAt)) entry.updatedAt = today;
+    for (const k2 of ["aliases", "sourceMemoryIds", "sourceSessions", "sourceFiles", "relatedEntities"]) {
+      if (!Array.isArray(entry[k2])) entry[k2] = [];
+    }
+    normalizeEntityPageForWrite(entry);
+    entry.path = entityPath(entry);
+    const entRoot = resolve6(join20(cfg.repoPath, "memory", "entities"));
+    mkdirSync10(entRoot, { recursive: true });
+    const memRoot = entRoot;
+    const abs = resolve6(join20(cfg.repoPath, entry.path));
+    if (abs !== memRoot && !abs.startsWith(memRoot + sep5)) {
+      throw new Error(`entity-write: refusing to write outside memory/entities/: ${entry.path}`);
+    }
+    mkdirSync10(dirname6(abs), { recursive: true });
+    const realParent = realpathSync(dirname6(abs));
+    const realRoot = realpathSync(entRoot);
+    if (realParent !== realRoot && !realParent.startsWith(realRoot + sep5)) {
+      throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
+    }
+    if (lockedOnDisk(abs) || idx.entries[entry.id]?.locked === true) {
+      skippedLocked.push(entry.id);
+      continue;
+    }
+    const resolvedBody = body;
+    writeFileSync10(abs, renderEntityMarkdown(entry, resolvedBody));
+    upsertEntity(idx, entry);
+    written++;
+    paths.push(entry.path);
+  }
+  saveEntityIndex(cfg.repoPath, idx);
+  return { written, paths, skippedLocked };
+}
+var init_entity_write = __esm({
+  "src/commands/entity-write.ts"() {
+    "use strict";
+    init_plugin_config();
+    init_index_store4();
+    init_render2();
+  }
+});
+
 // src/entity/parse.ts
 function parseArr2(v) {
   const t2 = (v ?? "").trim();
@@ -17239,77 +17313,6 @@ var init_parse2 = __esm({
   "src/entity/parse.ts"() {
     "use strict";
     init_frontmatter();
-  }
-});
-
-// src/commands/entity-write.ts
-var entity_write_exports = {};
-__export(entity_write_exports, {
-  entityWriteCmd: () => entityWriteCmd
-});
-import { existsSync as existsSync17, mkdirSync as mkdirSync10, readFileSync as readFileSync17, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname6, join as join20, resolve as resolve6, sep as sep5 } from "node:path";
-function entityPath(e) {
-  const scopeDir = e.project ?? "_global";
-  const slug = e.id.split("/").pop() ?? e.id;
-  return `memory/entities/${scopeDir}/${slug}.md`;
-}
-async function entityWriteCmd(opts) {
-  if (!opts.inputPath || !existsSync17(opts.inputPath)) {
-    throw new Error(`entity-write: --input JSON not found: ${opts.inputPath}`);
-  }
-  const items = JSON.parse(readFileSync17(opts.inputPath, "utf8"));
-  const cfg = readPluginConfig();
-  const idx = loadEntityIndex(cfg.repoPath);
-  let written = 0;
-  const paths = [];
-  const skippedLocked = [];
-  for (const { entry, body } of items) {
-    delete entry.locked;
-    if (entry.project === void 0) entry.project = null;
-    const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
-    const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    if (!isDate(entry.createdAt)) entry.createdAt = today;
-    if (!isDate(entry.updatedAt)) entry.updatedAt = today;
-    for (const k2 of ["aliases", "sourceMemoryIds", "sourceSessions", "sourceFiles", "relatedEntities"]) {
-      if (!Array.isArray(entry[k2])) entry[k2] = [];
-    }
-    normalizeEntityPageForWrite(entry);
-    entry.path = entityPath(entry);
-    const entRoot = resolve6(join20(cfg.repoPath, "memory", "entities"));
-    mkdirSync10(entRoot, { recursive: true });
-    const memRoot = entRoot;
-    const abs = resolve6(join20(cfg.repoPath, entry.path));
-    if (abs !== memRoot && !abs.startsWith(memRoot + sep5)) {
-      throw new Error(`entity-write: refusing to write outside memory/entities/: ${entry.path}`);
-    }
-    mkdirSync10(dirname6(abs), { recursive: true });
-    const realParent = realpathSync(dirname6(abs));
-    const realRoot = realpathSync(entRoot);
-    if (realParent !== realRoot && !realParent.startsWith(realRoot + sep5)) {
-      throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
-    }
-    const lockedOnDisk = existsSync17(abs) && parseEntityMarkdown(readFileSync17(abs, "utf8"))?.locked === true;
-    if (lockedOnDisk || idx.entries[entry.id]?.locked === true) {
-      skippedLocked.push(entry.id);
-      continue;
-    }
-    const resolvedBody = body;
-    writeFileSync10(abs, renderEntityMarkdown(entry, resolvedBody));
-    upsertEntity(idx, entry);
-    written++;
-    paths.push(entry.path);
-  }
-  saveEntityIndex(cfg.repoPath, idx);
-  return { written, paths, skippedLocked };
-}
-var init_entity_write = __esm({
-  "src/commands/entity-write.ts"() {
-    "use strict";
-    init_plugin_config();
-    init_index_store4();
-    init_render2();
-    init_parse2();
   }
 });
 
@@ -19706,7 +19709,20 @@ function memariumMarker(kind, edge) {
   return `<!-- memarium:${kind}:${edge} -->`;
 }
 function collapseMemariumFrames(text2) {
-  return text2.replace(MEMARIUM_FRAME, (_span, kind) => `[memarium ${kind} omitted]`);
+  if (!text2.includes("<!-- memarium:")) return text2;
+  const out = [];
+  let open = null;
+  for (const line3 of text2.split("\n")) {
+    const m = MARKER_LINE.exec(line3);
+    if (m && m[2] === "end" && open?.kind === m[1]) {
+      out.splice(open.at, out.length - open.at, `[memarium ${m[1]} omitted]`);
+      open = null;
+      continue;
+    }
+    if (m) open = m[2] === "start" ? { kind: m[1], at: out.length } : null;
+    out.push(line3);
+  }
+  return out.join("\n");
 }
 function writeSession(repoRoot, s, opts = {}) {
   const date = s.startedAt.slice(0, 10);
@@ -19930,14 +19946,14 @@ ${tail2}`;
 
 ${tail}`;
 }
-var TRUNCATE_THRESHOLD_BYTES, MEMARIUM_FRAME;
+var TRUNCATE_THRESHOLD_BYTES, MARKER_LINE;
 var init_writer = __esm({
   "src/spool/writer.ts"() {
     "use strict";
     init_manifest();
     init_toc();
     TRUNCATE_THRESHOLD_BYTES = 20 * 1024;
-    MEMARIUM_FRAME = /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):start -->(?:",?)?[ \t]*$[\s\S]*?^(?:[ \t]*"\w+": ")?<!-- memarium:\1:end -->(?:",?)?[ \t]*$/gm;
+    MARKER_LINE = /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):(start|end) -->(?:",?)?[ \t]*\r?$/;
   }
 });
 

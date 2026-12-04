@@ -3,7 +3,6 @@ import { dirname, join, resolve, sep } from "node:path";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadEntityIndex, saveEntityIndex, upsertEntity } from "../entity/index-store.js";
 import { renderEntityMarkdown, normalizeEntityPageForWrite } from "../entity/render.js";
-import { parseEntityMarkdown } from "../entity/parse.js";
 import type { EntityPage } from "../entity/types.js";
 
 export interface EntityWriteOptions { inputPath?: string; }
@@ -16,6 +15,15 @@ function entityPath(e: EntityPage): string {
   const scopeDir = e.project ?? "_global";
   const slug = e.id.split("/").pop() ?? e.id;
   return `memory/entities/${scopeDir}/${slug}.md`;
+}
+
+/** `locked: true` in the closed frontmatter block at the top of the file. Read
+ *  directly rather than through parseEntityMarkdown, which refuses a hand-edited
+ *  layout (e.g. an extra blank line before the H1) and would drop the lock. */
+function lockedOnDisk(abs: string): boolean {
+  if (!existsSync(abs)) return false;
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(readFileSync(abs, "utf8"));
+  return fm !== null && /^locked:[ \t]*true[ \t]*\r?$/m.test(fm[1]!);
 }
 
 export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWriteReport> {
@@ -91,8 +99,7 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
 
     // A page locked on disk (a hand edit the index may not have seen yet) or on
     // its index row keeps its content: skip it, report it, and go on with the batch.
-    const lockedOnDisk = existsSync(abs) && parseEntityMarkdown(readFileSync(abs, "utf8"))?.locked === true;
-    if (lockedOnDisk || idx.entries[entry.id]?.locked === true) {
+    if (lockedOnDisk(abs) || idx.entries[entry.id]?.locked === true) {
       skippedLocked.push(entry.id);
       continue;
     }

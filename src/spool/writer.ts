@@ -34,15 +34,29 @@ export const TRUNCATE_THRESHOLD_BYTES = 20 * 1024;
  *  re-learns Memarium's own memory from a transcript. A marker line is the bare
  *  comment at the start of a line, or a JSON member whose whole value is the
  *  comment (so JSON stdout stays valid JSON). A marker anywhere else (inline,
- *  quoted, indented inside a primer body) or without its pair is left as is. */
+ *  quoted, indented inside a primer body) or without its pair is left as is.
+ *  Scanned line by line: any other marker line drops the open candidate, so a
+ *  frame cut short (truncated output) never swallows the lines after it. */
 export type MemariumFrameKind = "primer" | "recall";
 export function memariumMarker(kind: MemariumFrameKind, edge: "start" | "end"): string {
   return `<!-- memarium:${kind}:${edge} -->`;
 }
-const MEMARIUM_FRAME =
-  /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):start -->(?:",?)?[ \t]*$[\s\S]*?^(?:[ \t]*"\w+": ")?<!-- memarium:\1:end -->(?:",?)?[ \t]*$/gm;
+const MARKER_LINE = /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):(start|end) -->(?:",?)?[ \t]*\r?$/;
 export function collapseMemariumFrames(text: string): string {
-  return text.replace(MEMARIUM_FRAME, (_span, kind: string) => `[memarium ${kind} omitted]`);
+  if (!text.includes("<!-- memarium:")) return text;
+  const out: string[] = [];
+  let open: { kind: string; at: number } | null = null;
+  for (const line of text.split("\n")) {
+    const m = MARKER_LINE.exec(line);
+    if (m && m[2] === "end" && open?.kind === m[1]) {
+      out.splice(open.at, out.length - open.at, `[memarium ${m[1]} omitted]`);
+      open = null;
+      continue;
+    }
+    if (m) open = m[2] === "start" ? { kind: m[1]!, at: out.length } : null;
+    out.push(line);
+  }
+  return out.join("\n");
 }
 
 export function writeSession(

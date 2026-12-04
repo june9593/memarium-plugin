@@ -27,6 +27,13 @@ describe("Memarium frames", () => {
     for (const text of kept) expect(collapseMemariumFrames(text)).toBe(text);
   });
 
+  it("keeps a truncated frame and the log after it; collapses only the complete frame", () => {
+    const cut = ["{", `  "memarium": "${R0}",`, `  "entries": [{ "title": "CUT-OFF`, "build log 1", "build log 2"];
+    const full = ["{", `  "memarium": "${R0}",`, `  "entries": [],`, `  "memariumEnd": "${R1}"`, "}"];
+    expect(collapseMemariumFrames([...cut, ...full].join("\n")))
+      .toBe([...cut, "{", "[memarium recall omitted]", "}"].join("\n"));
+  });
+
   describe("writeSession", () => {
     let root: string;
     beforeEach(() => { root = mkdtempSync(join(tmpdir(), "memarium-frames-")); });
