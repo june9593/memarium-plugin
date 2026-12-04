@@ -48,7 +48,8 @@ type KeywordFields = Pick<MemoryEntry, "title" | "summary" | "entities">;
 
 /** The text the keyword term scores: title, summary and entities. */
 function keywordText(e: KeywordFields): string {
-  return `${e.title} ${e.summary} ${asArray(e.entities).join(" ")}`;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  return `${str(e.title)} ${str(e.summary)} ${asArray(e.entities).join(" ")}`;
 }
 
 /** The query's ASCII words (identifiers, English words), lower-cased. */
@@ -210,34 +211,34 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
   const qTokens = new Set(tokenize(q.text));
   const codeHits = codeSignalMatcher(q.text);
   const out: ScoredMemory[] = [];
+  // Round-20: DROP rows with no usable `id` before ranking them. The lenient
+  // index reader can hand us a row whose `id` key is missing, empty, or not a
+  // string; round-19 stopped such a row from THROWING in the sort tiebreak, but
+  // it still RANKED it. A row without an id can never be ACTED on — cold
+  // results are restored by `memory-unarchive <id>`, and every recall surface
+  // cites the id — so in the cold path it would consume one of the three
+  // COLD_TOP_K slots, hide a valid archived match, and render a restore hint
+  // naming `undefined`. The same holds on the primary path (an id-less hit is
+  // uncitable and unfollowable there too), so the filter lives here, in the
+  // shared body. This is a filter, not a throw: the no-throw guarantee stands.
+  const ranked = list.filter((e) => typeof e.id === "string" && e.id !== "");
+  const texts = qTokens.size > 0 ? ranked.map(keywordText) : [];
+  const keyword = keywordWeighting(texts.map(tokenize), qTokens);
 
-  for (const e of list) {
-    // Round-20: DROP rows with no usable `id` before ranking them. The lenient
-    // index reader can hand us a row whose `id` key is missing, empty, or not a
-    // string; round-19 stopped such a row from THROWING in the sort tiebreak, but
-    // it still RANKED it. A row without an id can never be ACTED on — cold
-    // results are restored by `memory-unarchive <id>`, and every recall surface
-    // cites the id — so in the cold path it would consume one of the three
-    // COLD_TOP_K slots, hide a valid archived match, and render a restore hint
-    // naming `undefined`. The same holds on the primary path (an id-less hit is
-    // uncitable and unfollowable there too), so the filter lives here, in the
-    // shared body. This is a filter, not a throw: the no-throw guarantee stands.
-    if (typeof e.id !== "string" || e.id === "") continue;
-
+  for (const [i, e] of ranked.entries()) {
     let score = 0;
     const why: string[] = [];
 
-    // keyword (lexical term-overlap — NOT BM25: no IDF/TF/length-norm, so rare
-    // and common tokens weigh equally): presence overlap over title+summary+entities.
-    // An exact code signal of the query (identifier, path, error name) adds a
-    // small bonus on top of a keyword match; it never makes a match by itself.
+    // keyword: presence overlap over title+summary+entities, weighted by
+    // keywordWeighting. An exact code signal of the query (identifier, path,
+    // error name) adds a small bonus on top of a keyword match; it never makes
+    // a match by itself.
     if (qTokens.size > 0) {
-      const text = keywordText(e);
-      const haystack = new Set(tokenize(text));
-      let hits = 0;
-      for (const t of qTokens) if (haystack.has(t)) hits++;
-      if (hits > 0) { score += hits * 5; why.push(`keyword×${hits}`); }
-      const code = hits > 0 ? codeHits(text) : 0;
+      const { hits, score: weighted } = keyword(i);
+      // A base above the importance cap: any hit outscores importance alone,
+      // and the weighted part keeps rare and multi-word hits apart.
+      if (hits > 0) { score += IMPORTANCE_CAP + 0.1 + weighted; why.push(`keyword×${hits}`); }
+      const code = hits > 0 ? codeHits(texts[i]!) : 0;
       if (code > 0) { score += code * CODE_SIGNAL_BONUS; why.push(`code×${code}`); }
     }
 
@@ -268,7 +269,7 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
     // importance is a SECONDARY boost, not an unbounded term. Cap its score
     // contribution (≤3, the same tier as file/commit/pinned) so a subjective
     // LLM-assigned importance can never outrank an actual content match — a
-    // single keyword hit is +5, so capped importance (≤3) can't beat it. The
+    // keyword hit scores above 3, so capped importance (≤3) can't beat it. The
     // real value is still shown in `why` for transparency.
     score += Math.min(importance, IMPORTANCE_CAP);
     score += Math.min(num(e.accessCount), 5) * 0.5;
@@ -285,6 +286,30 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
   // the identity, so healthy ordering is untouched.
   out.sort((a, b) => b.score - a.score || String(a.entry.id ?? "").localeCompare(String(b.entry.id ?? "")));
   return out;
+}
+
+/** Keyword weight over the list being ranked, BM25-style but presence-based:
+ *  a query token weighs its inverse document frequency, scaled so the matched
+ *  query tokens average 1 (a hit stays worth about 5 beside the other boosts),
+ *  so a rare word or name outweighs a common one; a mild length norm then
+ *  favours an entry dense in matches over a long one that mentions everything. */
+const LENGTH_K1 = 1.2;
+const LENGTH_B = 0.3;
+function keywordWeighting(docs: string[][], qTokens: Set<string>): (i: number) => { hits: number; score: number } {
+  const sets = docs.map((d) => new Set(d));
+  const idf = new Map<string, number>();
+  for (const t of qTokens) {
+    const df = sets.filter((d) => d.has(t)).length;
+    if (df > 0) idf.set(t, Math.log(1 + (sets.length - df + 0.5) / (df + 0.5)));
+  }
+  const meanIdf = [...idf.values()].reduce((a, b) => a + b, 0) / (idf.size || 1);
+  const avgLen = docs.reduce((a, d) => a + d.length, 0) / (docs.length || 1);
+  return (i) => {
+    let hits = 0, weight = 0;
+    for (const [t, w] of idf) if (sets[i]!.has(t)) { hits++; weight += w / meanIdf; }
+    const norm = avgLen > 0 ? (LENGTH_K1 + 1) / (1 + LENGTH_K1 * (1 - LENGTH_B + LENGTH_B * docs[i]!.length / avgLen)) : 1;
+    return { hits, score: 5 * weight * norm };
+  };
 }
 
 function recencyBoost(stampMs: number | null, now: string): number {

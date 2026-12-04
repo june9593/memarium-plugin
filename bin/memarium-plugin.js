@@ -15855,7 +15855,8 @@ function asArray2(v) {
   return Array.isArray(v) ? v : [];
 }
 function keywordText(e) {
-  return `${e.title} ${e.summary} ${asArray2(e.entities).join(" ")}`;
+  const str2 = (v) => typeof v === "string" ? v : "";
+  return `${str2(e.title)} ${str2(e.summary)} ${asArray2(e.entities).join(" ")}`;
 }
 function asciiQueryWords(text2) {
   return new Set(asciiWords(text2));
@@ -15930,20 +15931,19 @@ function rankMemories(list, q2) {
   const qTokens = new Set(tokenize(q2.text));
   const codeHits = codeSignalMatcher(q2.text);
   const out = [];
-  for (const e of list) {
-    if (typeof e.id !== "string" || e.id === "") continue;
+  const ranked = list.filter((e) => typeof e.id === "string" && e.id !== "");
+  const texts = qTokens.size > 0 ? ranked.map(keywordText) : [];
+  const keyword = keywordWeighting(texts.map(tokenize), qTokens);
+  for (const [i2, e] of ranked.entries()) {
     let score = 0;
     const why = [];
     if (qTokens.size > 0) {
-      const text2 = keywordText(e);
-      const haystack = new Set(tokenize(text2));
-      let hits = 0;
-      for (const t2 of qTokens) if (haystack.has(t2)) hits++;
+      const { hits, score: weighted } = keyword(i2);
       if (hits > 0) {
-        score += hits * 5;
+        score += IMPORTANCE_CAP + 0.1 + weighted;
         why.push(`keyword\xD7${hits}`);
       }
-      const code = hits > 0 ? codeHits(text2) : 0;
+      const code = hits > 0 ? codeHits(texts[i2]) : 0;
       if (code > 0) {
         score += code * CODE_SIGNAL_BONUS;
         why.push(`code\xD7${code}`);
@@ -15983,6 +15983,25 @@ function rankMemories(list, q2) {
   out.sort((a, b2) => b2.score - a.score || String(a.entry.id ?? "").localeCompare(String(b2.entry.id ?? "")));
   return out;
 }
+function keywordWeighting(docs, qTokens) {
+  const sets = docs.map((d) => new Set(d));
+  const idf = /* @__PURE__ */ new Map();
+  for (const t2 of qTokens) {
+    const df = sets.filter((d) => d.has(t2)).length;
+    if (df > 0) idf.set(t2, Math.log(1 + (sets.length - df + 0.5) / (df + 0.5)));
+  }
+  const meanIdf = [...idf.values()].reduce((a, b2) => a + b2, 0) / (idf.size || 1);
+  const avgLen = docs.reduce((a, d) => a + d.length, 0) / (docs.length || 1);
+  return (i2) => {
+    let hits = 0, weight = 0;
+    for (const [t2, w] of idf) if (sets[i2].has(t2)) {
+      hits++;
+      weight += w / meanIdf;
+    }
+    const norm = avgLen > 0 ? (LENGTH_K1 + 1) / (1 + LENGTH_K1 * (1 - LENGTH_B + LENGTH_B * docs[i2].length / avgLen)) : 1;
+    return { hits, score: 5 * weight * norm };
+  };
+}
 function recencyBoost(stampMs, now2) {
   if (stampMs === null) return 0;
   const days = (Date.parse(now2) - stampMs) / 864e5;
@@ -15991,7 +16010,7 @@ function recencyBoost(stampMs, now2) {
   if (days <= 30) return 1;
   return 0;
 }
-var CJK_FUNCTION_WORDS, FUNCTION_WORD_MAX, Segmenter, WORD_SEGMENTER, QUOTE_MARKS, QUOTE_PATTERNS, TASK_LABEL, trimEdges, IMPORTANCE_CAP;
+var CJK_FUNCTION_WORDS, FUNCTION_WORD_MAX, Segmenter, WORD_SEGMENTER, QUOTE_MARKS, QUOTE_PATTERNS, TASK_LABEL, trimEdges, IMPORTANCE_CAP, LENGTH_K1, LENGTH_B;
 var init_score = __esm({
   "src/memory/score.ts"() {
     "use strict";
@@ -16060,6 +16079,8 @@ var init_score = __esm({
     TASK_LABEL = /^\s*(?:todo|fixme)\s*[:：]/iu;
     trimEdges = (s) => s.toLowerCase().replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
     IMPORTANCE_CAP = 3;
+    LENGTH_K1 = 1.2;
+    LENGTH_B = 0.3;
   }
 });
 
@@ -16300,7 +16321,8 @@ function runColdPass({ entries, scored, query, sources }) {
   const strongPrimary = scored.filter((s) => isContentHit(s) && s.score >= COLD_SCORE_FLOOR && answersQuery(s)).length;
   if (strongPrimary >= COLD_FLOOR) return [];
   const originOf = resolveColdOrigin(entries, sources);
-  return scoreArchived(Object.values(entries), query).filter((s) => isResurrectable(s.entry)).filter((s) => inScope(s.entry, query.project)).filter((s) => !query.type || s.entry.type === query.type).filter((s) => isContentHit(s) && s.score >= COLD_SCORE_FLOOR).slice(0, COLD_TOP_K).map((s) => {
+  const candidates = Object.values(entries).filter((e) => isResurrectable(e) && inScope(e, query.project) && (!query.type || e.type === query.type));
+  return scoreArchived(candidates, query).filter((s) => isContentHit(s) && s.score >= COLD_SCORE_FLOOR).slice(0, COLD_TOP_K).map((s) => {
     const source = originOf(s.entry);
     return {
       id: s.entry.id,

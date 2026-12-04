@@ -276,10 +276,11 @@ export function runColdPass({ entries, scored, query, sources }: ColdPassInput):
 
   const originOf = resolveColdOrigin(entries, sources);
 
-  return scoreArchived(Object.values(entries), query)
-    .filter((s) => isResurrectable(s.entry))
-    .filter((s) => inScope(s.entry, query.project))
-    .filter((s) => !query.type || s.entry.type === query.type)
+  // Filter before scoring: keyword weights come from the scored list, so another
+  // project's archive must not shift this project's cold ranking.
+  const candidates = Object.values(entries)
+    .filter((e) => isResurrectable(e) && inScope(e, query.project) && (!query.type || e.type === query.type));
+  return scoreArchived(candidates, query)
     .filter((s) => isContentHit(s) && s.score >= COLD_SCORE_FLOOR)
     .slice(0, COLD_TOP_K)
     .map((s) => {
