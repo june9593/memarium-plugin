@@ -62,7 +62,9 @@ import Base from "../../layouts/Base.astro";
           <li><strong>事实</strong> — 蒸馏出的 <code>semantic</code> /
             <code>procedural</code> / <code>core</code> 记忆、一层
             <strong>实体 wiki</strong> 与一层 <strong>问答</strong>,
-            都按 recall 评分。</li>
+            都按 recall 评分。写入前 <code>memory-query --dedup-check</code>
+            会列出最接近的 5 条(store / update / merge / skip);手工改过的实体页
+            可以用 <code>locked: true</code> 锁定;AI 的建议只有你采纳后才记作决策。</li>
         </ul>
         <p>
           根据 cwd 自动判断项目;在非项目目录里会问你要不要做全量整理。
@@ -75,7 +77,8 @@ import Base from "../../layouts/Base.astro";
           廉价消费而设计:
         </p>
         <ul style="color: var(--olive-gray); padding-left: var(--space-6);">
-          <li><strong>第一阶段</strong> — 对分层记忆索引做一次排序查询:
+          <li><strong>第一阶段</strong> — 对分层记忆索引做一次排序查询
+            (稀有词按 IDF 压过常见词,精确代码符号加分,中文按相邻两字匹配):
             最相关的 episode 加匹配的事实,每条都带一句
             <code>whyRecalled</code>(廉价,不含正文)。</li>
           <li><strong>第二阶段</strong> — 真正需要的那几条读全文。</li>
@@ -88,7 +91,9 @@ import Base from "../../layouts/Base.astro";
       <div class="feature-card">
         <h3><code>/memarium-context</code></h3>
         <p>加载更完整的项目上下文:规则、步骤、事实、episode、实体、问答、
-          冲突,以及等待人工审批的记忆提案。</p>
+          冲突,以及等待人工审批的记忆提案。<code>memory-diff --summary</code>
+          一眼看清审批队列;逐个写明 <code>--id</code> 就能批量批准或驳回,
+          每条仍走完整校验。</p>
       </div>
       <div class="feature-card">
         <h3><code>/memarium-retro</code></h3>
@@ -149,6 +154,30 @@ import Base from "../../layouts/Base.astro";
     </div>
   </section>
 
+  <section class="container">
+    <h2>为什么 Markdown 优先可行:实测</h2>
+    <p>
+      不用向量库:记忆就是普通的 Markdown,召回对记忆索引做词法排序,带 IDF 加权、温和的长度归一、
+      精确代码符号加分和中文相邻两字匹配,每条结果都说明为什么被召回。
+      以下是检索阶段的数字,过程中不调 LLM:
+    </p>
+    <table>
+      <thead><tr><th>测试集</th><th>memarium 0.23.1 R@5 · MRR</th><th>纯 BM25</th></tr></thead>
+      <tbody>
+        <tr><td>LongMemEval 切片,20 道计分题(公开:LongMemEval-cleaned,MIT)</td><td><strong>0.95 · 0.96</strong>(加 IDF 前 0.88 · 0.92)</td><td>0.95 · 0.93</td></tr>
+        <tr><td>冻结的真实工作区快照,45 条查询(作者私有数据)</td><td><strong>0.98 · 0.90</strong></td><td>0.91 · 0.89</td></tr>
+        <tr><td>合成中文 / 中英混合集,43 条查询(作者私有 fixture)</td><td><strong>0.95 · 0.92</strong></td><td>0.98 · 0.93</td></tr>
+      </tbody>
+    </table>
+    <p class="muted small">
+      LongMemEval 切片只保留了用户轮和证据轮,只用于比较检索方案,不能和公开发表的
+      LongMemEval 成绩直接比。在作者 30 天的 Claude Code 日志里,SessionStart hook
+      耗时 p50 0.17 秒,retro 续跑的首个请求有 p50 99.7% 的输入读自 prompt cache。各测试集的规模、
+      口径和局限见
+      <a href="https://github.com/june9593/memarium-plugin#检索与运行实测">README</a>。
+    </p>
+  </section>
+
   <section class="container" id="install">
     <h2>安装</h2>
     <p>
@@ -167,7 +196,7 @@ import Base from "../../layouts/Base.astro";
   <section class="container">
     <h2>写到哪里</h2>
     <p>
-      所有产物都在 <code>~/.memarium/session-repo/</code> 下:
+      记忆和会话都在 <code>~/.memarium/session-repo/</code> 下:
     </p>
     <ul style="color: var(--olive-gray); padding-left: var(--space-6); font-family: var(--font-mono); font-size: 0.95rem;">
       <li><code>raw_sessions/&lt;tool&gt;/&lt;project&gt;/&lt;date&gt;/*.md</code> — 渲染过的会话副本</li>
@@ -176,9 +205,15 @@ import Base from "../../layouts/Base.astro";
       <li><code>.memarium/index.memory.json</code> — 分层记忆索引(另有 <code>index.entity.json</code> / <code>index.qa.json</code>)</li>
     </ul>
     <p style="margin-top: var(--space-4);">
-      插件<strong>不会</strong>创建或修改 <code>.git/</code> 或可选
-      npm CLI 的任何配置文件 — 那些是跨设备同步工具的领地,装了 npm
-      CLI 才有。
+      本机的待审提案和召回使用计数另存在旁边的 <code>~/.memarium/local-proposals/</code>
+      和 <code>~/.memarium/usage/</code>。digest 收尾时,<code>finalize</code> 会在会话仓库
+      还不是 Git 仓库时初始化它,并且只提交插件写入的路径。只有可选的 npm CLI
+      已经配好远端时才会推送;插件从不配置远端,也不碰 CLI 的配置文件。
+    </p>
+    <p style="margin-top: var(--space-4);">
+      Memarium 给自己的 primer 和 recall 输出加了成对标记。在这里渲染会话时,
+      每个完整的标记块都会折叠成一行占位,之后的 digest 不会从自己的召回结果里
+      重新学到记忆。
     </p>
   </section>
 
@@ -210,7 +245,7 @@ memarium init</pre>
       <li><a href="https://github.com/june9593/memarium">兄弟项目: memarium npm CLI(用于跨设备同步)</a></li>
     </ul>
     <p class="muted small" style="margin-top: var(--space-6);">
-      MIT 许可证 · 完整的 Vitest 测试套件覆盖 autonomy、scan、
+      MIT 许可证 · 确定性的 Vitest 测试套件(100 个测试文件,1,334 项通过,2 项跳过)覆盖 autonomy、scan、
       orchestrator、digest 与记忆 · 自包含的 esbuild bundle,运行时
       不需要 <code>npm install</code>。
     </p>
