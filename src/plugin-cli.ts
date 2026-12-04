@@ -21,6 +21,25 @@ function readPackageVersion(): string {
   return "0.0.0-unknown";
 }
 
+/** Repeatable option: `--id a --id b` → ["a", "b"]. */
+const collect = (value: string, previous?: string[]): string[] => [...(previous ?? []), value];
+
+/** Review commands take one or more `--id`s, each named by the reviewer. Each id
+ *  runs the single-id command on its own, with every check it makes; a failure
+ *  is reported and does not stop the rest. One id keeps the single-id output. */
+async function eachProposal(ids: string[], one: (id: string) => Promise<object>): Promise<void> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 1) { console.log(JSON.stringify(await one(unique[0]!))); return; }
+  const results: Array<{ id: string; ok: boolean } & Record<string, unknown>> = [];
+  for (const id of unique) {
+    try { results.push({ id, ok: true, ...(await one(id)) }); }
+    catch (e) { results.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) }); }
+  }
+  const failed = results.filter((r) => !r.ok).length;
+  console.log(JSON.stringify({ done: results.length - failed, failed, results }, null, 2));
+  if (failed > 0) process.exitCode = 1;
+}
+
 export async function run(argv: string[]) {
   const program = new Command();
   program
@@ -96,11 +115,13 @@ export async function run(argv: string[]) {
     .command("memory-query")
     .description("Load typed memory for the cwd's project and emit layered context (Core/Procedures/Semantic/Episodes/Conflicts) + primer.")
     .option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())")
+    .option("--project <slug>", "use this project instead of resolving one from --cwd")
     .option("--type <type>", "filter by memory type")
     .option("--q <text>", "free-text query")
-    .action(async (opts: { cwd?: string; type?: string; q?: string }) => {
-      const { memoryQueryCmd } = await import("./commands/memory-query.js");
-      await memoryQueryCmd({ cwd: opts.cwd, type: opts.type, q: opts.q });
+    .option("--dedup-check", "before a write: the 5 current entries most like --q (episodic only with --type episodic) and the store/update/merge/skip choice; records no usage")
+    .action(async (opts: { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean }) => {
+      const { memoryQueryCmd, memoryDedupCheckCmd } = await import("./commands/memory-query.js");
+      await (opts.dedupCheck ? memoryDedupCheckCmd(opts) : memoryQueryCmd(opts));
     });
 
   program
@@ -217,28 +238,27 @@ export async function run(argv: string[]) {
     .description("Read-only: show pending local memory proposals as a diff vs current live memory. Never writes.")
     .option("--id <targetKey>", "show only the proposal for this target (e.g. core/user-workflow)")
     .option("--json", "emit a structured JSON array instead of a human report")
-    .action(async (o: { id?: string; json?: boolean }) => {
+    .option("--summary", "only the queue's shape: counts by action/type/scope and the proposals needing a closer look")
+    .action(async (o: { id?: string; json?: boolean; summary?: boolean }) => {
       const { memoryDiffCmd } = await import("./commands/memory-diff.js");
-      await memoryDiffCmd({ id: o.id, json: o.json });
+      await memoryDiffCmd(o);
     });
 
   program.command("memory-approve")
-    .description("Apply a pending local memory proposal to live memory, delete the proposal, and refresh affected primers.")
-    .requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)")
-    .option("--confirm-target <version>", "apply although the target changed after queuing; the current version memory-diff shows")
-    .action(async (o: { id: string; confirmTarget?: string }) => {
+    .description("Apply pending local memory proposals the reviewer names to live memory, delete them, and refresh affected primers. Each is checked on its own.")
+    .requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each reviewed proposal", collect)
+    .option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows for that proposal (repeatable)", collect)
+    .action(async (o: { id: string[]; confirmTarget?: string[] }) => {
       const { memoryApproveCmd } = await import("./commands/memory-approve.js");
-      const r = await memoryApproveCmd({ id: o.id, confirmTarget: o.confirmTarget });
-      console.log(JSON.stringify(r));
+      await eachProposal(o.id, (id) => memoryApproveCmd({ id, confirmTarget: o.confirmTarget }));
     });
 
   program.command("memory-reject")
-    .description("Discard a pending local memory proposal without applying it.")
-    .requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)")
-    .action(async (o: { id: string }) => {
+    .description("Discard pending local memory proposals the reviewer names without applying them.")
+    .requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each", collect)
+    .action(async (o: { id: string[] }) => {
       const { memoryRejectCmd } = await import("./commands/memory-reject.js");
-      const r = await memoryRejectCmd({ id: o.id });
-      console.log(JSON.stringify(r));
+      await eachProposal(o.id, (id) => memoryRejectCmd({ id }));
     });
 
   program
