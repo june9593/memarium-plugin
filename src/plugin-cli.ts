@@ -247,10 +247,11 @@ export async function run(argv: string[]) {
   program.command("memory-approve")
     .description("Apply pending local memory proposals the reviewer names to live memory, delete them, and refresh affected primers. Each is checked on its own.")
     .requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each reviewed proposal", collect)
-    .option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows for that proposal (repeatable)", collect)
+    .option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows. With several --id, bind each: <targetKey>=<version>", collect)
     .action(async (o: { id: string[]; confirmTarget?: string[] }) => {
-      const { memoryApproveCmd } = await import("./commands/memory-approve.js");
-      await eachProposal(o.id, (id) => memoryApproveCmd({ id, confirmTarget: o.confirmTarget }));
+      const { memoryApproveCmd, confirmedFor } = await import("./commands/memory-approve.js");
+      if (new Set(o.id).size > 1 && o.confirmTarget?.some((v) => !v.includes("="))) throw new Error("memory-approve: nothing was applied — with several --id, bind each confirmed version to its proposal: --confirm-target <targetKey>=<version>");
+      await eachProposal(o.id, (id) => memoryApproveCmd({ id, confirmTarget: confirmedFor(id, o.confirmTarget) }));
     });
 
   program.command("memory-reject")

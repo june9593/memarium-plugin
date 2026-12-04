@@ -195,13 +195,13 @@ For each fact (and a new episodic thread, with `--type episodic`):
 ```
 
 It lists up to 5 current entries of this project (plus global/user) most like
-the item — `id`, `type`, `title`, `summary`, `status`, `path` — and records no
-usage. Read a `path` if the summary is not enough, then pick one: **store** (none
+the item and records no usage. Read a `path` if needed, then pick one: **store** (none
 says it: new id) · **update** (one says it with a value that changed: rewrite
 that entry under its id) · **merge** (it adds to one: write the combined entry
-under that id) · **skip** (already covered: write nothing). Update and merge keep
-the entry's `sourceSessions` and add the session showing the change (P5's
-evidence rules apply); core/procedural/pinned changes go through `memory-propose`.
+under that id) · **skip** (covered: write nothing; facts only). Update and merge
+keep the entry's `sourceSessions` and add the session showing the change (P5;
+gated via `memory-propose`). Never skip an episodic: update or merge the same
+continuous thread (append this session's full `sessionId`), else store a new one.
 
 ### P5 — Persist typed memory (v4 gate: write vs propose)
 
@@ -242,7 +242,7 @@ review — reply `approve 1,3 · reject 2` now or later." Only for numbers the u
 names, run `"$VBP" memory-approve --id <a> --id <b>` / `memory-reject --id <c>`:
 each id is checked on its own and the JSON names any failure. If a target
 changed after queuing (or has no version), show the current version from
-`memory-diff` and pass `--confirm-target <version>` only when the user approves
+`memory-diff` and pass `--confirm-target <targetKey>=<version>` only when the user approves
 that version. The digest completes either way.
 
 ### P6 — Entity wiki

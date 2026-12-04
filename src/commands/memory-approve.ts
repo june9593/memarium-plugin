@@ -22,6 +22,10 @@ export interface MemoryApproveReport {
   primersRefreshed: string[]; path: string;
 }
 
+/** Versions `--confirm-target` confirms for `id`: a bare `<version>`, or `<targetKey>=<version>` naming this id. */
+export const confirmedFor = (id: string, values: string[] = []): string[] =>
+  values.flatMap((v) => { const at = v.lastIndexOf("="); return at < 0 ? [v] : v.slice(0, at) === id ? [v.slice(at + 1)] : []; });
+
 /** Invalidate the cached primer(s) the approved entry affects. Only an explicit
  *  "project:<slug>" scope targets a single primer; anything else (global / user
  *  / unknown / malformed scope) invalidates ALL primers — matching the
