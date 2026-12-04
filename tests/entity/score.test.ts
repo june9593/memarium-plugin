@@ -116,4 +116,23 @@ describe("scoreEntities", () => {
     const r = scoreEntities(entries, Q({ text: "" }));
     expect(r[0].entry.id).toBe("entity/p/a");
   });
+
+  it("a pure-Chinese query matches a Chinese title or alias by adjacent-character pairs", () => {
+    // The id tiebreak favours the distractor, so a zero name score can't pass.
+    const r = scoreEntities([
+      e({ id: "entity/p/a-release", title: "发版流程" }),
+      e({ id: "entity/p/z-dedupe", title: "导入去重", aliases: ["spool 去重"] }),
+    ], Q({ text: "导入时怎么去重" }));
+    expect(r.map((x) => x.entry.id)).toEqual(["entity/p/z-dedupe", "entity/p/a-release"]);
+    expect(r[0].whyMatched).toContain("name×2"); // 导入 + 去重
+  });
+
+  it("an entity named by the query's exact identifier outranks a fresher one matching as many plain words", () => {
+    const r = scoreEntities([
+      e({ id: "entity/p/plain", title: "filesystem search", updatedAt: "2026-06-09" }),
+      e({ id: "entity/p/tool", title: "SearchFilesTool", aliases: ["search"] }),
+    ], Q({ text: "SearchFilesTool filesystem search" }));
+    expect(r.map((x) => x.entry.id)).toEqual(["entity/p/tool", "entity/p/plain"]);
+    expect(r[0].whyMatched).toBe("name×2 code×1 scope:project");
+  });
 });

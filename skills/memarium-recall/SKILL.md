@@ -90,7 +90,9 @@ Output:
   durable fact; `core` = a rule.
 - **`whyRecalled`** shows why it ranked (`keyword×N`, `file×N`, `commit×N`,
   `scope:project`, `importance:N`) — a `keyword`/`file`/`commit` hit is a real
-  content match; scope/importance alone is just baseline.
+  content match; scope/importance alone is just baseline. `code×N` beside a
+  keyword hit means the entry contains N of the query's exact identifiers, paths
+  or error names.
 - **`source: "overlay"`** means it came from a sibling device (cross-device recall).
   `path` is already resolved to the right tree — pass it straight to `Read`.
 - With **no `--q`**, recall returns a scope-eligible overview + a `primer` header

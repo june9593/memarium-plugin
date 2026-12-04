@@ -70,4 +70,22 @@ describe("scoreQa", () => {
     const out = scoreQa(entries, { project: "p", text: "", kind: null, now });
     expect(out[0].entry.id).toBe("qa/p/a");
   });
+
+  it("a pure-Chinese query matches Chinese questions by adjacent-character pairs", () => {
+    // The id tiebreak favours the distractor, so a zero text score can't pass.
+    const local = e({ id: "qa/p/z-local", question: "怎么在本地把 示例应用 跑起来（不依赖 SSO 登录）？", answerSummary: "用 docker compose 起前后端" });
+    const release = e({ id: "qa/p/a-release", question: "发版流程是什么", answerSummary: "打 tag 后推送" });
+    const out = scoreQa([release, local], { project: "p", text: "本地跑起来要登录吗", kind: null, now });
+    expect(out.map((x) => x.entry.id)).toEqual(["qa/p/z-local", "qa/p/a-release"]);
+    expect(out[0].whyMatched).toContain("text×4"); // 本地 跑起 起来 登录
+    expect(out[1].whyMatched).not.toContain("text");
+  });
+
+  it("an answer with the query's exact error name outranks a fresher one matching as many plain words", () => {
+    const code = e({ id: "qa/p/code", question: "TypeError when parsing", updatedAt: "2026-01-01" });
+    const plain = e({ id: "qa/p/plain", question: "when parsing frontmatter" });
+    const out = scoreQa([plain, code], { project: "p", text: "TypeError when parsing frontmatter", kind: null, now });
+    expect(out.map((x) => x.entry.id)).toEqual(["qa/p/code", "qa/p/plain"]);
+    expect(out[0].whyMatched).toBe("text×3 code×1 scope:project");
+  });
 });
