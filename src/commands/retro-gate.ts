@@ -9,7 +9,8 @@ export interface StopEvent {
 
 interface Row {
   isMeta?: boolean;
-  message?: { role?: string; content?: unknown };
+  isCompactSummary?: boolean;
+  message?: { id?: string; role?: string; content?: unknown };
   role?: string;
   content?: unknown;
   toolUseResult?: unknown;
@@ -19,16 +20,26 @@ interface Result { error: boolean; content: unknown; meta: Record<string, unknow
 const record = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 
-/** One advisory continuation, not a requirement to persist a memory. */
+/** One advisory continuation, not a requirement to persist a memory. It asks
+ *  for a one-sentence close because an empty reply makes Claude Code ask again. */
 export const RETRO_REASON =
   "This turn may have changed files. Before you stop, check whether it produced " +
   "ONE reusable insight: invoke the Skill tool with " +
   'skill: "memarium:memarium-retro" and follow its fact-hygiene and dedup steps. ' +
-  "If nothing is durably reusable, or it is already captured, end the turn " +
-  "without another message to the user; never manufacture a memory for this hook. " +
-  "If you save or propose one, say so in one short sentence in the user's language. " +
+  "Never manufacture a memory for this hook. Close with one short sentence in the " +
+  "user's language: what you saved or proposed, or that nothing new was saved. " +
   "Respect any user refusal of recall/capture and do not retry a denied operation. " +
   "Proposals still require human approval.";
+
+/** Model calls a turn needs before it is prompted again once the session has
+ *  had a retro prompt. Replayed on 30 days of real transcripts (to 2026-12-04),
+ *  10 drops 40% of prompts and 42% of the empty ones and keeps 76% of the
+ *  confirmed writes. */
+const DEFAULT_MIN_CALLS = 10;
+function minCalls(env: NodeJS.ProcessEnv): number {
+  const raw = env.MEMARIUM_RETRO_MIN_CALLS?.trim();
+  return raw && /^\d+$/.test(raw) ? Number(raw) : DEFAULT_MIN_CALLS;
+}
 
 const MUTATION_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 const RETRO_SKILL = "memarium:memarium-retro";
@@ -82,13 +93,15 @@ function committed(result: Result): boolean {
 /** Pure, bounded, current-turn assessment. Missing result pairs are unknown;
  * successful Skill loading means "already prompted", not "memory saved".
  * MEMARIUM_RETRO_HOOK=0 in `env` (the CLI passes process.env) turns the
- * assessment off without disabling other hooks. */
-export function decideRetroGate(evt: StopEvent, rows: Row[],
-                                env: NodeJS.ProcessEnv = {}): { block: boolean; reason?: string } {
+ * assessment off without disabling other hooks. The session's first prompt is
+ * unconditional; after that (`promptedEarlier`) a turn needs at least
+ * MEMARIUM_RETRO_MIN_CALLS model calls (default 10; 0 prompts every time). */
+export function decideRetroGate(evt: StopEvent, rows: Row[], env: NodeJS.ProcessEnv = {},
+                                promptedEarlier: () => boolean = () => false): { block: boolean; reason?: string } {
   if (evt.stop_hook_active || env.MEMARIUM_RETRO_HOOK === "0") return { block: false };
   let lastUser = -1;
   rows.forEach((row, i) => {
-    if (row.isMeta) return;
+    if (row.isMeta || row.isCompactSummary) return;
     const msg = row.message ?? row;
     if (msg.role !== "user") return;
     const c = msg.content;
@@ -98,9 +111,11 @@ export function decideRetroGate(evt: StopEvent, rows: Row[],
 
   const calls = new Map<string, Call>();
   const results = new Map<string, Result>();
+  const modelCalls = new Set<string>();
   for (const row of rows.slice(lastUser + 1)) {
     if (row.isMeta) continue;
     const msg = row.message ?? row;
+    if (msg.role === "assistant" && typeof row.message?.id === "string") modelCalls.add(row.message.id);
     if (!Array.isArray(msg.content)) continue;
     const blocks = msg.content.map(record);
     const resultBlocks = blocks.filter((b) => b.type === "tool_result");
@@ -140,8 +155,29 @@ export function decideRetroGate(evt: StopEvent, rows: Row[],
       captured ||= captureReceipt(result, bash.retro);
     }
   }
-  return mutation && !alreadyPrompted && !captured && !captureDeclined
+  if (!mutation || alreadyPrompted || captured || captureDeclined) return { block: false };
+  return modelCalls.size >= minCalls(env) || !promptedEarlier()
     ? { block: true, reason: RETRO_REASON } : { block: false };
+}
+
+/** Unescaped JSON bytes that only real transcript rows carry (quotes inside a
+ *  string value are escaped): the attachment, summary or feedback row of a
+ *  Stop block. A row counts only when it carries this hook's own reason. */
+const PRIOR_PROMPT = ['"hookEvent":"Stop"', '"subtype":"stop_hook_summary"', '"content":"Stop hook feedback:'];
+
+/** Whether an earlier turn of this session was already prompted for a retro.
+ *  Scans the whole transcript as bytes without parsing it, so a prompt beyond
+ *  the tail window still counts (about 30 ms for an 80 MB transcript). The
+ *  current turn has no such row: a block there sets stop_hook_active. */
+export function retroPromptedEarlier(path: string): boolean {
+  const buf = readFileSync(path);
+  return PRIOR_PROMPT.some((marker) => {
+    for (let i = buf.indexOf(marker); i >= 0; i = buf.indexOf(marker, i + 1)) {
+      const end = buf.indexOf(10, i);
+      if (/This turn may have changed files\..*memarium:memarium-retro/.test(buf.toString("utf8", buf.lastIndexOf(10, i) + 1, end < 0 ? buf.length : end))) return true;
+    }
+    return false;
+  });
 }
 
 /** Read at most the last `cap` bytes of a file as complete lines. Bounds the
@@ -187,7 +223,7 @@ export async function retroGateCmd(): Promise<void> {
     const rows: Row[] = readTailLines(tp, 1024 * 1024)
       .map((l) => { try { return JSON.parse(l) as Row; } catch { return null; } })
       .filter((x): x is Row => x !== null);
-    const decision = decideRetroGate(evt, rows, process.env);
+    const decision = decideRetroGate(evt, rows, process.env, () => retroPromptedEarlier(tp));
     if (decision.block) {
       process.stdout.write(JSON.stringify({ decision: "block", reason: decision.reason }) + "\n");
     }

@@ -26,7 +26,7 @@ describe("packaged Stop hook", () => {
     const r = spawnSync("bash", [join(repo, "hooks/session-end.sh")], {
       cwd: home, encoding: "utf8", timeout: 10000,
       // Drop a developer's own off switch; tests opt in through `env`.
-      env: { ...process.env, MEMARIUM_RETRO_HOOK: undefined, HOME: home, MEMARIUM_DIR: memoryHome, CLAUDE_PLUGIN_ROOT: repo, ...env },
+      env: { ...process.env, MEMARIUM_RETRO_HOOK: undefined, MEMARIUM_RETRO_MIN_CALLS: undefined, HOME: home, MEMARIUM_DIR: memoryHome, CLAUDE_PLUGIN_ROOT: repo, ...env },
       input: raw ?? JSON.stringify({ session_id: "fixture", transcript_path: transcript, stop_hook_active: false, ...extra }),
     });
     expect(r.error).toBeUndefined();
@@ -52,6 +52,12 @@ describe("packaged Stop hook", () => {
   });
   it("stays quiet when the hook environment sets MEMARIUM_RETRO_HOOK=0", () => {
     expect(run([user, use("Edit"), done()], {}, undefined, { MEMARIUM_RETRO_HOOK: "0" })).toBeNull();
+  });
+  it("after an earlier prompt beyond the tail window, asks again only past the call threshold", () => {
+    const prior = { type: "attachment", attachment: { type: "hook_blocking_error", hookEvent: "Stop", blockingError: { blockingError: 'This turn may have changed files. Invoke skill: "memarium:memarium-retro".' } } };
+    const large = { message: { role: "assistant", content: "x".repeat(1024 * 1024 + 128) } };
+    expect(run([prior, large, user, use("Edit"), done()])).toBeNull();
+    expect(run([prior, large, user, use("Edit"), done()], {}, undefined, { MEMARIUM_RETRO_MIN_CALLS: "0" }).decision).toBe("block");
   });
   it("retains recent work after a large prior transcript", () => {
     const large = { message: { role: "assistant", content: "x".repeat(1024 * 1024 + 128) } };

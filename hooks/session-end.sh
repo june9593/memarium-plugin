@@ -4,6 +4,8 @@
 # Reads completed tool activity from the current turn, including bounded Bash
 # mutation evidence. When a useful assessment has not already been prompted,
 # it emits {"decision":"block","reason":"..."} for one in-session continuation.
+# After the session's first prompt, only a turn with MEMARIUM_RETRO_MIN_CALLS
+# (default 10) model calls is prompted again.
 # This is an advisory retro check, not a claim that a memory has been saved:
 # no new insight means no write, and a user's refusal must not be retried.
 # stop_hook_active prevents a loop. Missing/unsupported evidence and errors

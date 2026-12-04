@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { decideRetroGate, RETRO_REASON } from "../../src/commands/retro-gate.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { decideRetroGate, retroPromptedEarlier, RETRO_REASON } from "../../src/commands/retro-gate.js";
 
 const user = (text = "fix the sample") => ({ message: { role: "user", content: [{ type: "text", text }] } });
 const call = (id: string, name: string, input: Record<string, unknown> = {}) => ({
@@ -26,9 +29,9 @@ describe("decideRetroGate", () => {
     expect(gate("0")).toBe(false);
     for (const value of [undefined, "", "false", "1", " 0"]) expect(gate(value)).toBe(true);
   });
-  it("closes silently with nothing new and reports a capture in one sentence", () => {
-    expect(RETRO_REASON).toContain("end the turn without another message");
-    expect(RETRO_REASON).toContain("say so in one short sentence in the user's language");
+  it("closes in one sentence, never with an empty reply", () => {
+    expect(RETRO_REASON).toContain("Close with one short sentence in the user's language");
+    expect(RETRO_REASON).not.toContain("without another message");
     expect(RETRO_REASON).not.toContain("say so briefly");
   });
   it.each(["Edit", "Write", "NotebookEdit", "MultiEdit"])("counts completed %s", (name) => {
@@ -121,6 +124,66 @@ describe("decideRetroGate", () => {
   it("recognizes user denial in a text-block result even when stdout is empty", () => {
     const denial = { message: { role: "user", content: [{ type: "tool_result", tool_use_id: "s", is_error: true, content: [{ type: "text", text: "User denied this tool use." }] }] }, toolUseResult: { stdout: "" } };
     expect(block([user(), ...edit(), call("s", "Skill", { skill: "memarium:memarium-retro" }), denial])).toBe(false);
+  });
+
+  // A turn of `calls` model calls (`ids` distinct responses) that edits a file.
+  const work = (calls: number, ids = calls) => [user(), ...Array.from({ length: calls }, (_, i) =>
+    ({ message: { id: `msg-${i % ids}`, role: "assistant", content: [{ type: "text", text: "step" }] } })), ...edit()];
+  const gate = (rows: any[], env = {}, earlier = true) => decideRetroGate({}, rows, env, () => earlier).block;
+
+  it("prompts the session's first file-changing turn, then only turns with 10+ model calls", () => {
+    expect(gate(work(1), {}, false)).toBe(true);
+    expect(gate(work(9))).toBe(false);
+    expect(gate(work(10))).toBe(true);
+    expect(gate(work(20, 5))).toBe(false); // rows of one response count once
+  });
+  it("lets MEMARIUM_RETRO_MIN_CALLS set the threshold; anything but digits keeps 10", () => {
+    expect(gate(work(3), { MEMARIUM_RETRO_MIN_CALLS: "3" })).toBe(true);
+    expect(gate(work(0), { MEMARIUM_RETRO_MIN_CALLS: "0" })).toBe(true);
+    for (const value of ["", "-1", "abc", "2.5"]) expect(gate(work(9), { MEMARIUM_RETRO_MIN_CALLS: value })).toBe(false);
+  });
+  it("keeps refusal, capture and loaded-retro silence on long turns, and reads the transcript only when needed", () => {
+    const retro = (opts: Parameters<typeof result>[1]) => [call("s", "Skill", { skill: "memarium:memarium-retro" }), result("s", opts)];
+    expect(gate([...work(12), ...retro({ error: true, stdout: "User denied this tool use." })])).toBe(false);
+    expect(gate([...work(12), ...bash('"$VBP" memory-write --input draft.json', { stdout: receipt })])).toBe(false);
+    expect(gate([...work(12), ...retro({ meta: { success: true } })])).toBe(false);
+    let scans = 0;
+    const scan = () => { scans++; return true; };
+    decideRetroGate({}, [user(), ...bash("git status")], {}, scan);
+    decideRetroGate({}, work(12), {}, scan);
+    expect(scans).toBe(0);
+  });
+  it("finds an earlier Stop prompt anywhere in the transcript, but not a quoted copy", () => {
+    const dir = mkdtempSync(join(tmpdir(), "retro-prompted-"));
+    const prompted = (...rows: unknown[]) => {
+      writeFileSync(join(dir, "t.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+      return retroPromptedEarlier(join(dir, "t.jsonl"));
+    };
+    const stop = { type: "attachment", attachment: { type: "hook_blocking_error", hookEvent: "Stop", blockingError: { blockingError: RETRO_REASON } } };
+    try {
+      expect(prompted(stop, { message: { role: "assistant", content: "x".repeat(1024 * 1024) } }, ...work(1))).toBe(true);
+      expect(prompted({ type: "user", isMeta: true, message: { role: "user", content: `Stop hook feedback:\n${RETRO_REASON}` } })).toBe(true);
+      expect(prompted({ type: "system", subtype: "stop_hook_summary", hookErrors: [RETRO_REASON] })).toBe(true);
+      expect(prompted(user(), result("q", { stdout: JSON.stringify(stop) }))).toBe(false);
+      expect(prompted({ ...stop, attachment: { ...stop.attachment, blockingError: { blockingError: "another hook" } } })).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("keeps a turn whole across an automatic compaction summary", () => {
+    const steps = (n: number, tag: string) => Array.from({ length: n }, (_, i) =>
+      ({ message: { id: `${tag}-${i}`, role: "assistant", content: [{ type: "text", text: "step" }] } }));
+    const summary = { isCompactSummary: true, message: { role: "user", content: "This session is being continued from a previous conversation." } };
+    expect(gate([user(), ...steps(6, "a"), summary, ...steps(6, "b"), ...edit()])).toBe(true);
+    const denied = [call("s", "Skill", { skill: "memarium:memarium-retro" }), result("s", { error: true, stdout: "User denied this tool use." })];
+    expect(gate([user(), ...edit(), ...denied, summary, ...bash("cat > x")], {}, false)).toBe(false);
+  });
+  it("does not count a non-Stop hook or a mere path mention as an earlier prompt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "retro-prompted-"));
+    const prompted = (row: unknown) => { writeFileSync(join(dir, "t.jsonl"), JSON.stringify(row) + "\n"); return retroPromptedEarlier(join(dir, "t.jsonl")); };
+    try {
+      expect(prompted({ type: "attachment", attachment: { type: "hook_blocking_error", hookEvent: "PostToolUse", blockingError: { blockingError: RETRO_REASON } } })).toBe(false);
+      expect(prompted({ type: "system", subtype: "stop_hook_summary", hookErrors: ["lint failed in skills/memarium-retro/SKILL.md"] })).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("respects capture refusal even when the requested command was backgrounded", () => {
