@@ -6,7 +6,7 @@ import {
   checkTimeOrder, combinedVersion, loadFactState, rowVersions, type FactState, type TimeOrderVerdict,
 } from "../memory/evidence-time.js";
 
-export interface MemoryDiffOptions { id?: string; json?: boolean; }
+export interface MemoryDiffOptions { id?: string; json?: boolean; summary?: boolean; }
 
 interface FieldChange { field: string; old: string | null; new: string | null; }
 interface DiffDisplay {
@@ -32,6 +32,8 @@ interface DiffView {
   action: MemoryProposal["action"];
   rationale: string | null;
   sourceSession: string | null;
+  /** When memory-propose queued it (null when the file has no date). */
+  queuedAt: string | null;
   fieldChanges: FieldChange[];
   oldBody: string | null;   // reference to current live entry's file path (NOT its body); null on create
   newBody: string;
@@ -98,6 +100,7 @@ function buildView(p: MemoryProposal, live: MemoryEntry | undefined, state: Fact
   return {
     targetKey: p.targetKey, proposedEntryId: p.proposedEntryId, action: p.action,
     rationale: p.rationale, sourceSession: p.sourceSession,
+    queuedAt: typeof p.createdAt === "string" ? p.createdAt : null,
     fieldChanges: changes, oldBody: live ? `(current: ${live.path})` : null, newBody: body,
     evidence: Array.isArray(p.evidence) ? p.evidence : [],
     ...now(p, state),
@@ -145,25 +148,72 @@ function typeLabel(d: DiffDisplay): string {
   return d.status === "pinned" ? `[${d.type}] [pinned]` : `[${d.type}]`;
 }
 
-/** Default mode: scannable, one proposal per 3 short lines. No body, no ∅. */
-function renderList(views: DiffView[]): string {
-  if (views.length === 0) return "No pending memory proposals.";
-  const lines: string[] = [
-    `${views.length} pending memory proposal(s) — review before approving (do NOT blind-approve)`,
-    "",
+const STALE_DAYS = 30;
+
+/** The queue's shape: counts per action, type and scope, and the proposals
+ *  that need a closer look before anyone approves them. */
+interface QueueSummary {
+  total: number;
+  byAction: Record<string, number>;
+  byType: Record<string, number>;
+  byScope: Record<string, number>;
+  targetChanged: string[];
+  unversioned: string[];
+  evidenceHeld: string[];
+  waitingOverStaleDays: string[];
+}
+
+function summarize(views: DiffView[]): QueueSummary {
+  const count = (pick: (d: DiffDisplay) => string): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const v of views) { const k = pick(v.display); out[k] = (out[k] ?? 0) + 1; }
+    return out;
+  };
+  const keys = (test: (v: DiffView) => boolean) => views.filter(test).map((v) => v.targetKey);
+  const staleBefore = Date.now() - STALE_DAYS * 86_400_000;
+  return {
+    total: views.length, byAction: count((d) => d.action), byType: count((d) => d.type), byScope: count((d) => d.scope),
+    targetChanged: keys((v) => v.targetChanged === true),
+    unversioned: keys((v) => v.targetChanged === null),
+    evidenceHeld: keys((v) => v.evidenceNow.some((e) => e.blocked)),
+    waitingOverStaleDays: keys((v) => Date.parse(v.queuedAt ?? "") < staleBefore),
+  };
+}
+
+function summaryLines(s: QueueSummary): string[] {
+  const groups = (c: Record<string, number>) => Object.entries(c)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `${k} ${n}`).join(" · ");
+  const flag = (label: string, keys: string[]) => keys.length === 0 ? [] :
+    [`  ${label} (${keys.length}): ${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ` +${keys.length - 5} more` : ""}`];
+  return [
+    `  action: ${groups(s.byAction)}`, `  type:   ${groups(s.byType)}`, `  scope:  ${groups(s.byScope)}`,
+    ...flag("target changed since queued, needs --confirm-target", s.targetChanged),
+    ...flag("queued without a version, needs --confirm-target", s.unversioned),
+    ...flag("evidence not shown newer than the current fact", s.evidenceHeld),
+    ...flag(`waiting over ${STALE_DAYS} days`, s.waitingOverStaleDays),
   ];
+}
+
+/** Default mode: the queue's shape (2+ proposals), then one proposal per 3
+ *  short lines. No body, no ∅. `summaryOnly` stops after the shape. */
+function renderList(views: DiffView[], summaryOnly = false): string {
+  if (views.length === 0) return "No pending memory proposals.";
+  const lines: string[] = [`${views.length} pending memory proposal(s) — review before approving (do NOT blind-approve)`];
+  if (summaryOnly || views.length > 1) lines.push(...summaryLines(summarize(views)));
+  if (summaryOnly) return [...lines, "", "Each proposal: memory-diff · Full body: memory-diff --id <targetKey>"].join("\n");
+  lines.push("");
   views.forEach((v, i) => {
     const d = v.display;
     const changes = d.changedFields.length ? ` · changes: ${d.changedFields.join(", ")}` : "";
     lines.push(`[${i + 1}] ${typeLabel(d)} ${d.targetKey} (${d.action}${changes})`);
     lines.push(`    ${d.summary}`);
     const src = d.sourceSession ? `src ${d.sourceSession} · ` : "";
-    lines.push(`    ${src}imp ${d.importance}`);
+    lines.push(`    ${src}imp ${d.importance}${v.queuedAt ? ` · queued ${v.queuedAt.slice(0, 10)}` : ""}`);
     lines.push(...evidenceLines(v, "    "));
   });
   lines.push("");
   lines.push("Full body: memory-diff --id <targetKey>");
-  lines.push("Apply: memory-approve --id <targetKey> (one at a time) · Discard: memory-reject --id <targetKey>");
+  lines.push("Apply: memory-approve --id <targetKey> (repeat --id for each one you reviewed) · Discard: memory-reject --id <targetKey>");
   return lines.join("\n");
 }
 
@@ -205,9 +255,9 @@ export async function memoryDiffCmd(opts: MemoryDiffOptions): Promise<void> {
     // Compare against what readers see (local + overlay), so a rewrite of a
     // fact from another device shows as an update, not a create.
     const views = proposals.map((p) => buildView(p, state.view[p.targetKey] ?? idx.entries[p.targetKey], state));
-    if (opts.json) { console.log(JSON.stringify(views, null, 2)); return; }
+    if (opts.json) { console.log(JSON.stringify(opts.summary ? summarize(views) : views, null, 2)); return; }
     if (opts.id) { console.log(views.length ? renderDetail(views[0]) : "No pending memory proposals."); return; }
-    console.log(renderList(views));
+    console.log(renderList(views, opts.summary));
   } catch (e) {
     // Read-only + non-fatal: never throw. But surface a clear message instead
     // of silently printing nothing, so a real misconfiguration is visible.

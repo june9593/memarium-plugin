@@ -1,7 +1,7 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadSessionTimes } from "../memory/evidence-time.js";
 import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
-import { resolveMemoryView } from "../memory/source-resolver.js";
+import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
 import { scoreMemories, isArchived, usedIds, type ScoredMemory } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
 import { renderPrimer } from "../memory/primer.js";
@@ -11,7 +11,7 @@ import { renderPrimer } from "../memory/primer.js";
 import { runColdPass, renderColdHints, isContentHit, type ColdStorageHit } from "../memory/cold-pass.js";
 import type { MemoryEntry, MemoryType } from "../memory/types.js";
 
-export interface MemoryQueryOptions { cwd?: string; type?: string; q?: string; }
+export interface MemoryQueryOptions { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean; }
 
 export type { ColdStorageHit };
 
@@ -33,6 +33,46 @@ function isType(s: string | undefined): MemoryType | null {
   return s && ok.includes(s) ? (s as MemoryType) : null;
 }
 
+const DEDUP_TOP_N = 5;
+const DEDUP_DECIDE = "Pick one for the item you are about to write. store: none of these says it; write it under a new id. " +
+  "update: one says the same thing with a value that changed; rewrite that entry under its id. " +
+  "merge: it adds to one of these; write the combined entry under that id. " +
+  "update and merge keep the entry's sourceSessions and add the session that shows the change. " +
+  "skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
+
+export interface DedupCheckResult {
+  project: string | null;
+  query: string;
+  candidates: Array<Pick<MemoryEntry, "id" | "type" | "title" | "summary" | "status"> & { path: string | null }>;
+  decide: string;
+  note?: string;
+}
+
+/** Before a write: the current entries most like `--q` (its title and summary),
+ *  most shared words first. Episodic threads are left out unless asked for with
+ *  --type episodic: facts are what get written twice. Without a resolved project
+ *  only global/user entries are compared, never another project's. Read-only:
+ *  records no usage, since nothing was recalled for use. */
+export async function memoryDedupCheckCmd(opts: MemoryQueryOptions): Promise<DedupCheckResult> {
+  const cfg = readPluginConfig();
+  const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
+  const view = resolveMemoryView(cfg.repoPath);
+  const query = (opts.q ?? "").trim();
+  const type = isType(opts.type);
+  const shared = (s: ScoredMemory) => Number(/keyword×(\d+)/.exec(s.whyRecalled)?.[1] ?? 0);
+  const candidates = scoreMemories(Object.values(view.entries), { project, text: query, type, now: new Date().toISOString().slice(0, 10) })
+    .filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic")
+      && (project !== null || s.entry.scope === "global" || s.entry.scope === "user"))
+    .sort((a, b) => shared(b) - shared(a) || b.score - a.score)
+    .slice(0, DEDUP_TOP_N)
+    .map(({ entry: e }) => ({ id: e.id, type: e.type, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view, e.id) }));
+  const note = !query ? "pass --q with the new item's title and summary"
+    : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : undefined;
+  const result: DedupCheckResult = { project, query, candidates, decide: DEDUP_DECIDE, ...(note ? { note } : {}) };
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  return result;
+}
+
 // Only content-hit results are recorded as an "access" (see cold-pass.ts for the
 // marker list) — bumping baseline entries would let an unrelated query (e.g.
 // "kubernetes helm") slowly inflate high-importance memories and poison local
@@ -42,7 +82,7 @@ const BUMP_TOP_N = 5;
 export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQueryResult> {
   const cfg = readPluginConfig();
   const cwd = opts.cwd ?? process.cwd();
-  const project = resolveProjectFromCwd(cwd, cfg.repoPath);
+  const project = opts.project?.trim() || resolveProjectFromCwd(cwd, cfg.repoPath);
   // Merge local + aggregated-overlay memory (P0b) so recall sees sibling-device
   // memory. Read-only; writes stay local; pending proposals (outside the repo)
   // are excluded for free; superseded kept (conflicts block needs them).
@@ -104,8 +144,9 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   // key `view.sources` is keyed with, never the row's untrusted `id`.
   //
   // SCOPE (round-34, SECURITY): SKIPPED when the cwd resolved to NO project.
-  // `memory-query` has no `--all` / `--project` escape hatch, so `project ===
-  // null` here means exactly one thing — this cwd is not a synced project — and
+  // `memory-query` has no `--all` escape hatch and `--project` only names one
+  // project, so `project === null` here means exactly one thing — this cwd is
+  // not a synced project and none was named — and
   // a null project means WHOLE STORE to the cold pass (`inScope` is true for
   // everything). Running /memarium-context from an unsynced directory therefore
   // used to surface every OTHER project's archived memory, complete with a
