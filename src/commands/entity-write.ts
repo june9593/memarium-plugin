@@ -6,7 +6,8 @@ import { renderEntityMarkdown, normalizeEntityPageForWrite } from "../entity/ren
 import type { EntityPage } from "../entity/types.js";
 
 export interface EntityWriteOptions { inputPath?: string; }
-export interface EntityWriteReport { written: number; paths: string[]; }
+/** `skippedLocked`: ids of pages left untouched because a human locked them. */
+export interface EntityWriteReport { written: number; paths: string[]; skippedLocked: string[]; }
 
 interface InputItem { entry: EntityPage; body: string; }
 
@@ -14,6 +15,15 @@ function entityPath(e: EntityPage): string {
   const scopeDir = e.project ?? "_global";
   const slug = e.id.split("/").pop() ?? e.id;
   return `memory/entities/${scopeDir}/${slug}.md`;
+}
+
+/** `locked: true` in the closed frontmatter block at the top of the file. Read
+ *  directly rather than through parseEntityMarkdown, which refuses a hand-edited
+ *  layout (e.g. an extra blank line before the H1) and would drop the lock. */
+function lockedOnDisk(abs: string): boolean {
+  if (!existsSync(abs)) return false;
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(readFileSync(abs, "utf8"));
+  return fm !== null && /^locked:[ \t]*true[ \t]*\r?$/m.test(fm[1]!);
 }
 
 export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWriteReport> {
@@ -26,8 +36,11 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
 
   let written = 0;
   const paths: string[] = [];
+  const skippedLocked: string[] = [];
 
   for (const { entry, body } of items) {
+    // The lock is a human-only flag: a payload can neither set nor clear it.
+    delete entry.locked;
     // Normalize optional fields so the persisted md + live index agree with a
     // later rebuild: unset project → null, missing dates → today. Without this the
     // renderer emits blanks/nulls that a rebuild would fill differently (#55).
@@ -84,6 +97,13 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
       throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
     }
 
+    // A page locked on disk (a hand edit the index may not have seen yet) or on
+    // its index row keeps its content: skip it, report it, and go on with the batch.
+    if (lockedOnDisk(abs) || idx.entries[entry.id]?.locked === true) {
+      skippedLocked.push(entry.id);
+      continue;
+    }
+
     // Entity bodies are written verbatim — they reference other entities via
     // plain text, so there is no wikilink-resolution step here.
     const resolvedBody = body;
@@ -95,5 +115,5 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
   }
 
   saveEntityIndex(cfg.repoPath, idx);
-  return { written, paths };
+  return { written, paths, skippedLocked };
 }

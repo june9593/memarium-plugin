@@ -30,6 +30,7 @@ describe("entityWriteCmd", () => {
   beforeEach(() => {
     fakeHome = mkdtempSync(join(tmpdir(), "vbp-entw-"));
     vi.stubEnv("HOME", fakeHome);
+    vi.stubEnv("MEMARIUM_DIR", join(fakeHome, ".memarium")); // an outer value would win over HOME
     vi.resetModules();
     repo = join(fakeHome, ".memarium/session-repo");
     mkdirSync(join(repo, ".memarium"), { recursive: true });
@@ -42,6 +43,63 @@ describe("entityWriteCmd", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(fakeHome, { recursive: true, force: true });
+  });
+
+  it("skips pages locked on disk or on their index row, reports them, and writes the rest", async () => {
+    const dir = join(repo, "memory/entities/code-demo");
+    mkdirSync(dir, { recursive: true });
+    const handEdited = "---\nid: entity/code-demo/disk-locked\nkind: concept\nlocked: true\n---\n\n# Hand edited\n\nKEEP ME\n";
+    writeFileSync(join(dir, "disk-locked.md"), handEdited);
+    const lockedRow = { ...makeEntry({ id: "entity/code-demo/index-locked" }),
+      path: "memory/entities/code-demo/index-locked.md", locked: true };
+    writeFileSync(join(repo, ".memarium/index.entity.json"),
+      JSON.stringify({ version: 1, entries: { [lockedRow.id]: lockedRow } }));
+    const input = join(fakeHome, "entities.json");
+    writeFileSync(input, JSON.stringify(["disk-locked", "index-locked", "fresh"].map((slug) =>
+      ({ entry: makeEntry({ id: `entity/code-demo/${slug}` }), body: "agent rewrite" }))));
+
+    const { entityWriteCmd } = await import("../../src/commands/entity-write.js");
+    const report = await entityWriteCmd({ inputPath: input });
+
+    expect(report.skippedLocked).toEqual(["entity/code-demo/disk-locked", "entity/code-demo/index-locked"]);
+    expect(report).toMatchObject({ written: 1, paths: ["memory/entities/code-demo/fresh.md"] });
+    expect(readFileSync(join(dir, "disk-locked.md"), "utf8")).toBe(handEdited);
+    expect(existsSync(join(dir, "index-locked.md"))).toBe(false);
+    const idx = JSON.parse(readFileSync(join(repo, ".memarium/index.entity.json"), "utf8"));
+    expect(idx.entries[lockedRow.id]).toEqual(lockedRow);
+  });
+
+  it("still skips a locked page whose hand edit left an extra blank line after the frontmatter", async () => {
+    const mdPath = join(repo, "memory/entities/code-demo/spool-writer.md");
+    mkdirSync(join(repo, "memory/entities/code-demo"), { recursive: true });
+    const handEdited = "---\nid: entity/code-demo/spool-writer\nkind: symbol\nlocked: true\n---\n\n\n# SpoolWriter\n\nKEEP ME\n";
+    writeFileSync(mdPath, handEdited);
+    const input = join(fakeHome, "entities.json");
+    writeFileSync(input, JSON.stringify([{ entry: makeEntry(), body: "agent rewrite" }]));
+
+    const { entityWriteCmd } = await import("../../src/commands/entity-write.js");
+    const report = await entityWriteCmd({ inputPath: input });
+
+    expect(report).toMatchObject({ written: 0, skippedLocked: ["entity/code-demo/spool-writer"] });
+    expect(readFileSync(mdPath, "utf8")).toBe(handEdited);
+  });
+
+  it("overwrites unlocked legacy pages as before, and a payload cannot set the lock", async () => {
+    const mdPath = join(repo, "memory/entities/code-demo/spool-writer.md");
+    mkdirSync(join(repo, "memory/entities/code-demo"), { recursive: true });
+    writeFileSync(mdPath, "---\nid: entity/code-demo/spool-writer\nkind: symbol\n---\n\n# Old\n\nOLD BODY\n");
+    const input = join(fakeHome, "entities.json");
+    writeFileSync(input, JSON.stringify([{ entry: { ...makeEntry(), locked: true }, body: "NEW BODY" }]));
+
+    const { entityWriteCmd } = await import("../../src/commands/entity-write.js");
+    const report = await entityWriteCmd({ inputPath: input });
+
+    expect(report).toMatchObject({ written: 1, skippedLocked: [] });
+    const md = readFileSync(mdPath, "utf8");
+    expect(md).toContain("NEW BODY");
+    expect(md).not.toContain("locked");
+    const idx = JSON.parse(readFileSync(join(repo, ".memarium/index.entity.json"), "utf8"));
+    expect(idx.entries["entity/code-demo/spool-writer"]).not.toHaveProperty("locked");
   });
 
   it("writes md + updates index.entity.json", async () => {

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { collapseMemariumFrames } from "../../src/spool/writer.js";
 
 // R2 "resurrect valve" on the PRIMARY recall path.
 //
@@ -116,6 +117,8 @@ describe("recall — R2 cold-storage valve (shared with memory-query)", () => {
     expect(lines.some((l) => /memory-unarchive 'semantic\/code-demo\/coldvim' to restore/.test(l))).toBe(true);
     expect(lines.find((l) => l.includes("uvim"))).toMatch(/untrusted/);
     expect(lines.find((l) => l.includes("coldvim "))).not.toMatch(/untrusted/);
+    // the hint names archived memories, so it is framed too
+    expect(collapseMemariumFrames(errs.join("\n")).trim()).toBe("[memarium recall omitted]");
 
     // (d) READ PATH: the synced index is byte-identical (no status/index mutation)
     expect(readFileSync(idxPath(), "utf8")).toBe(before);

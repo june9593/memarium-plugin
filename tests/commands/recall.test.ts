@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { collapseMemariumFrames, memariumMarker } from "../../src/spool/writer.js";
 
 // Minimal MemoryEntry factory (only the fields the scorer/recall touch).
 function mk(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -116,6 +117,17 @@ describe("recall (2-stage over typed memory)", () => {
     expect(p.query).toBe("");
     expect(p.entries.length).toBeGreaterThan(0);
     expect(p.primer).toContain("# Project memory: code-demo");
+  });
+
+  it("frames stdout inside the JSON, so a captured transcript renders a placeholder", async () => {
+    writeLocalIndex({ "semantic/code-demo/spool": mk({ id: "semantic/code-demo/spool", title: "Spool single md",
+      summary: "one md per session", entities: ["spool"] }) });
+    const p = await run({ cwd: "/work/code-demo", q: "spool" });
+    const keys = Object.keys(p);
+    expect([keys[0], keys.at(-1)]).toEqual(["memarium", "memariumEnd"]);
+    expect([p.memarium, p.memariumEnd]).toEqual([memariumMarker("recall", "start"), memariumMarker("recall", "end")]);
+    expect(p.entries[0].title).toBe("Spool single md");
+    expect(collapseMemariumFrames(stdout.join(""))).toBe("{\n[memarium recall omitted]\n}\n");
   });
 
   it("flags cwdUnresolved when the cwd maps to no synced project", async () => {
