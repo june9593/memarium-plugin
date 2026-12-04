@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.23.0 — 2026-12-04
+
+### Fewer, shorter Stop retros
+
+- After a session's first retro request, the Stop hook asks again only after a
+  turn with at least 10 model calls (`MEMARIUM_RETRO_MIN_CALLS`; `0` asks after
+  every file-changing turn). Replayed on 30 days of real transcripts, this drops
+  40% of requests and 42% of the empty ones and keeps 76% of confirmed writes.
+- The request asks for a one-sentence close instead of no message, which made
+  Claude Code ask again after an empty reply. The retro skill is 2.9 KB (was
+  8.6 KB) and names edits to protected entries as gated.
+
+### Review the proposal queue at scale; check before writing
+
+- `memory-diff` shows a grouped overview and names proposals whose target
+  changed, that have no version, whose evidence is held, or that waited over
+  30 days; `--summary` prints only that.
+- `memory-approve` / `memory-reject` take several `--id`s. Each runs the full
+  single-id checks; with several ids every `--confirm-target` is bound as
+  `<targetKey>=<version>`, and a bare version is refused.
+- `memory-query --dedup-check` lists the 5 most similar current entries with a
+  store / update / merge / skip choice (skip is for facts only). The digest
+  skill is 23 KB (was 35.7 KB) and treats an AI suggestion nobody adopted as
+  no decision.
+
+### Memarium's own output stays out of the digest; locked entity pages
+
+- The SessionStart primer and `recall` output are framed by paired
+  `<!-- memarium:<kind>:start|end -->` lines, and the spool renderer collapses a
+  complete frame to `[memarium <kind> omitted]`, so a digest cannot re-learn
+  memory from its own recall. The npm CLI's renderer needs the same change.
+- `entity-write` never overwrites a page marked `locked: true` and lists it
+  under `skippedLocked`. `memory-lint` warns about entity pages whose
+  `sourceMemoryIds` point at archived, superseded or missing memories.
+
 ## 0.22.13 — 2026-12-03
 
 ### Chinese Q&A and entity queries match; exact code symbols get a small boost

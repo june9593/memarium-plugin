@@ -629,3 +629,20 @@ describe("stale-provenance (#54-era poisoning-persistence probe)", () => {
     });
   });
 });
+
+describe("lintMemory — stale-entity", () => {
+  it("warns once per page whose sources are archived, superseded or missing; current sources stay quiet", () => {
+    const mIdx = idxOf(mem({ id: "semantic/p/live" }), mem({ id: "semantic/p/pin", status: "pinned" }),
+      mem({ id: "semantic/p/arch", status: "archived" }), mem({ id: "semantic/p/old", status: "superseded" }));
+    const stale = ent({ id: "entity/p/stale",
+      sourceMemoryIds: ["semantic/p/live", "semantic/p/arch", "semantic/p/old", "semantic/p/gone"] });
+    const fresh = ent({ id: "entity/p/fresh", sourceMemoryIds: ["semantic/p/live", "semantic/p/pin"] });
+    const found = lintMemory(mIdx, eidx(stale, fresh), emptyQaIndex(), opts).issues.filter((f) => f.check === "stale-entity");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ id: "entity/p/stale", severity: "warning", layer: "entity",
+      refs: ["semantic/p/arch", "semantic/p/old", "semantic/p/gone"] });
+    for (const part of ["semantic/p/arch: archived", "semantic/p/old: superseded", "semantic/p/gone: missing"]) {
+      expect(found[0].detail).toContain(part);
+    }
+  });
+});

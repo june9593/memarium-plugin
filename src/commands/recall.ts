@@ -5,6 +5,7 @@ import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolve
 import { scoreMemories, usedIds } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
 import { renderPrimer } from "../memory/primer.js";
+import { memariumMarker } from "../spool/writer.js";
 // R2 cold-storage valve — SHARED with `memory-query` (src/memory/cold-pass.ts).
 // `recall` is the PRIMARY task-recall path (/memarium-recall), so archival's
 // "a wrongly-archived memory resurfaces on demand" guarantee has to hold HERE,
@@ -195,13 +196,19 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
  *  usage sidecar for the top hits. */
 export async function recallCmd(opts: RecallOptions): Promise<void> {
   const payload = buildRecallPayload(opts);
-  process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+  // Both outputs are framed (see collapseMemariumFrames), so a transcript that
+  // captured them renders to a placeholder instead of being digested back into
+  // memory. The stdout frame is its first and last JSON member: still one JSON
+  // document for machine readers.
+  const start = memariumMarker("recall", "start"), end = memariumMarker("recall", "end");
+  process.stdout.write(JSON.stringify({ memarium: start, ...payload, memariumEnd: end }, null, 2) + "\n");
 
   // Human hint for cold storage → stderr (stdout stays a clean machine payload
   // for /memarium-recall). Same renderer memory-query uses, so the restore
   // instruction is identical on both surfaces — and honest per hit: an overlay
   // hit can't be unarchived locally.
-  for (const line of renderColdHints(payload.coldStorage)) console.error(line);
+  const hints = renderColdHints(payload.coldStorage);
+  if (hints.length > 0) for (const line of [start, ...hints, end]) console.error(line);
 
   // BUMP (the ONLY write side effect) — non-empty query + content hit only.
   // Reuse the repoPath buildRecallPayload already resolved (avoids a second
