@@ -45,6 +45,15 @@ describe("parseEntityMarkdown", () => {
     expect(parsed.path).toBe("");
   });
 
+  it("reads `locked: true`; a page without it (or with false) parses with no locked key", () => {
+    const head = "---\nid: entity/p/x\nkind: concept\n";
+    expect(parseEntityMarkdown(`${head}locked: true\n---\n`)?.locked).toBe(true);
+    for (const md of [`${head}---\n`, `${head}locked: false\n---\n`]) {
+      expect(parseEntityMarkdown(md)).not.toBeNull();
+      expect(parseEntityMarkdown(md)).not.toHaveProperty("locked");
+    }
+  });
+
   it("parses null project correctly", () => {
     const orig = page({ project: null, scope: "global" });
     const parsed = parseEntityMarkdown(renderEntityMarkdown(orig, "body"));

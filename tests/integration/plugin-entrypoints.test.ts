@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { HOOK_PRIMER_MAX_CHARS, renderPrimer } from "../../src/memory/primer.js";
+import { collapseMemariumFrames, memariumMarker } from "../../src/spool/writer.js";
 import type { MemoryEntry, MemoryType } from "../../src/memory/types.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -146,6 +147,22 @@ describe("plugin skill entrypoints", () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain("x".repeat(HOOK_PRIMER_MAX_CHARS));
     expect(run.stdout.length).toBeLessThanOrEqual(10_000);
+  });
+
+  it("frames the SessionStart hook output so a rendered transcript shows a placeholder", () => {
+    const root = join(home, "frame plugin");
+    mkdirSync(join(root, "bin"), { recursive: true });
+    writeFileSync(join(root, "bin", "memarium-plugin.js"),
+      "#!/bin/sh\nprintf '# Project memory: demo\\n- **INJECTED rule**\\n'\n", { mode: 0o755 });
+    const run = spawnSync("bash", [join(repo, "hooks/session-start.sh")], {
+      cwd: home, encoding: "utf8", timeout: 5000,
+      env: { ...process.env, HOME: home, MEMARIUM_DIR: join(home, "memory-home"), CLAUDE_PLUGIN_ROOT: root },
+    });
+    expect(run.status).toBe(0);
+    const lines = run.stdout.trimEnd().split("\n");
+    expect([lines[0], lines.at(-1)]).toEqual([memariumMarker("primer", "start"), memariumMarker("primer", "end")]);
+    expect(run.stdout).toContain("- **INJECTED rule**");
+    expect(collapseMemariumFrames(run.stdout)).toBe("[memarium primer omitted]\n");
   });
 
 });

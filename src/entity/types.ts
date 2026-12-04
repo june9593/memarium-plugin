@@ -17,6 +17,9 @@ export interface EntityPage {
   path: string;               // "memory/entities/<project|_global>/<slug>.md"
   createdAt: string;          // ISO
   updatedAt: string;
+  /** Set by a human (`locked: true` in the page's frontmatter) to keep
+   *  entity-write from overwriting a hand-edited page. Absent = unlocked. */
+  locked?: boolean;
 }
 
 export interface EntityIndex { version: 1; entries: Record<string, EntityPage>; }

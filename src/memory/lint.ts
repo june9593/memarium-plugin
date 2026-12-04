@@ -292,6 +292,22 @@ export function lintMemory(
               id: e.id, detail: `sourceMemoryId not in memory index`, refs: [mid] });
           }
         }
+        // An entity page is derived from its source memories: once one of them is
+        // archived, superseded or gone, the page may state outdated knowledge.
+        // One warning per page; lint never edits it.
+        const stale = new Map<string, string>();
+        for (const mid of e.sourceMemoryIds) {
+          if (typeof mid !== "string") continue;
+          const status = validEntryExists(memoryIdx.entries, mid)
+            ? (memoryIdx.entries as Record<string, MemoryEntry>)[mid].status : "missing";
+          if (status === "archived" || status === "superseded" || status === "missing") stale.set(mid, status);
+        }
+        if (stale.size > 0) {
+          issues.push({ check: "stale-entity", severity: "warning", layer: "entity", id: e.id,
+            detail: `derived from ${stale.size} source memor${stale.size === 1 ? "y" : "ies"} no longer current (` +
+              [...stale].map(([mid, status]) => `${mid}: ${status}`).join(", ") + `) — review this page`,
+            refs: [...stale.keys()] });
+        }
       }
       if (Array.isArray(e.relatedEntities)) {
         for (const rid of e.relatedEntities) {
