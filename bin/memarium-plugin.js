@@ -16399,16 +16399,30 @@ var init_cold_pass = __esm({
 // src/commands/memory-query.ts
 var memory_query_exports = {};
 __export(memory_query_exports, {
+  memoryDedupCheckCmd: () => memoryDedupCheckCmd,
   memoryQueryCmd: () => memoryQueryCmd
 });
 function isType(s) {
   const ok = ["core", "semantic", "episodic", "procedural"];
   return s && ok.includes(s) ? s : null;
 }
+async function memoryDedupCheckCmd(opts) {
+  const cfg = readPluginConfig();
+  const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
+  const view2 = resolveMemoryView(cfg.repoPath);
+  const query = (opts.q ?? "").trim();
+  const type = isType(opts.type);
+  const shared = (s) => Number(/keyword×(\d+)/.exec(s.whyRecalled)?.[1] ?? 0);
+  const candidates = scoreMemories(Object.values(view2.entries), { project, text: query, type, now: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }).filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic") && (project !== null || s.entry.scope === "global" || s.entry.scope === "user")).sort((a, b2) => shared(b2) - shared(a) || b2.score - a.score).slice(0, DEDUP_TOP_N).map(({ entry: e }) => ({ id: e.id, type: e.type, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view2, e.id) }));
+  const note = !query ? "pass --q with the new item's title and summary" : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : void 0;
+  const result = { project, query, candidates, decide: DEDUP_DECIDE, ...note ? { note } : {} };
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  return result;
+}
 async function memoryQueryCmd(opts) {
   const cfg = readPluginConfig();
   const cwd = opts.cwd ?? process.cwd();
-  const project = resolveProjectFromCwd(cwd, cfg.repoPath);
+  const project = opts.project?.trim() || resolveProjectFromCwd(cwd, cfg.repoPath);
   const view2 = resolveMemoryView(cfg.repoPath);
   const entries = Object.values(view2.entries);
   const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -16475,7 +16489,7 @@ async function memoryQueryCmd(opts) {
   }
   return payload;
 }
-var BUMP_TOP_N;
+var DEDUP_TOP_N, DEDUP_DECIDE, BUMP_TOP_N;
 var init_memory_query = __esm({
   "src/commands/memory-query.ts"() {
     "use strict";
@@ -16487,6 +16501,8 @@ var init_memory_query = __esm({
     init_usage_store();
     init_primer();
     init_cold_pass();
+    DEDUP_TOP_N = 5;
+    DEDUP_DECIDE = "Pick one for the item you are about to write. store: none of these says it; write it under a new id. update: one says the same thing with a value that changed; rewrite that entry under its id. merge: it adds to one of these; write the combined entry under that id. update and merge keep the entry's sourceSessions and add the session that shows the change. skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
     BUMP_TOP_N = 5;
   }
 });
@@ -19123,6 +19139,7 @@ function buildView(p2, live, state) {
     action: p2.action,
     rationale: p2.rationale,
     sourceSession: p2.sourceSession,
+    queuedAt: typeof p2.createdAt === "string" ? p2.createdAt : null,
     fieldChanges: changes,
     oldBody: live ? `(current: ${live.path})` : null,
     newBody: body,
@@ -19168,24 +19185,59 @@ function evidenceLines(v, indent) {
 function typeLabel(d) {
   return d.status === "pinned" ? `[${d.type}] [pinned]` : `[${d.type}]`;
 }
-function renderList(views) {
-  if (views.length === 0) return "No pending memory proposals.";
-  const lines = [
-    `${views.length} pending memory proposal(s) \u2014 review before approving (do NOT blind-approve)`,
-    ""
+function summarize(views) {
+  const count = (pick2) => {
+    const out = {};
+    for (const v of views) {
+      const k2 = pick2(v.display);
+      out[k2] = (out[k2] ?? 0) + 1;
+    }
+    return out;
+  };
+  const keys = (test) => views.filter(test).map((v) => v.targetKey);
+  const staleBefore = Date.now() - STALE_DAYS * 864e5;
+  return {
+    total: views.length,
+    byAction: count((d) => d.action),
+    byType: count((d) => d.type),
+    byScope: count((d) => d.scope),
+    targetChanged: keys((v) => v.targetChanged === true),
+    unversioned: keys((v) => v.targetChanged === null),
+    evidenceHeld: keys((v) => v.evidenceNow.some((e) => e.blocked)),
+    waitingOverStaleDays: keys((v) => Date.parse(v.queuedAt ?? "") < staleBefore)
+  };
+}
+function summaryLines(s) {
+  const groups = (c3) => Object.entries(c3).sort((a, b2) => b2[1] - a[1] || a[0].localeCompare(b2[0])).map(([k2, n]) => `${k2} ${n}`).join(" \xB7 ");
+  const flag = (label, keys) => keys.length === 0 ? [] : [`  ${label} (${keys.length}): ${keys.slice(0, 5).join(", ")}${keys.length > 5 ? ` +${keys.length - 5} more` : ""}`];
+  return [
+    `  action: ${groups(s.byAction)}`,
+    `  type:   ${groups(s.byType)}`,
+    `  scope:  ${groups(s.byScope)}`,
+    ...flag("target changed since queued, needs --confirm-target", s.targetChanged),
+    ...flag("queued without a version, needs --confirm-target", s.unversioned),
+    ...flag("evidence not shown newer than the current fact", s.evidenceHeld),
+    ...flag(`waiting over ${STALE_DAYS} days`, s.waitingOverStaleDays)
   ];
+}
+function renderList(views, summaryOnly = false) {
+  if (views.length === 0) return "No pending memory proposals.";
+  const lines = [`${views.length} pending memory proposal(s) \u2014 review before approving (do NOT blind-approve)`];
+  if (summaryOnly || views.length > 1) lines.push(...summaryLines(summarize(views)));
+  if (summaryOnly) return [...lines, "", "Each proposal: memory-diff \xB7 Full body: memory-diff --id <targetKey>"].join("\n");
+  lines.push("");
   views.forEach((v, i2) => {
     const d = v.display;
     const changes = d.changedFields.length ? ` \xB7 changes: ${d.changedFields.join(", ")}` : "";
     lines.push(`[${i2 + 1}] ${typeLabel(d)} ${d.targetKey} (${d.action}${changes})`);
     lines.push(`    ${d.summary}`);
     const src = d.sourceSession ? `src ${d.sourceSession} \xB7 ` : "";
-    lines.push(`    ${src}imp ${d.importance}`);
+    lines.push(`    ${src}imp ${d.importance}${v.queuedAt ? ` \xB7 queued ${v.queuedAt.slice(0, 10)}` : ""}`);
     lines.push(...evidenceLines(v, "    "));
   });
   lines.push("");
   lines.push("Full body: memory-diff --id <targetKey>");
-  lines.push("Apply: memory-approve --id <targetKey> (one at a time) \xB7 Discard: memory-reject --id <targetKey>");
+  lines.push("Apply: memory-approve --id <targetKey> (repeat --id for each one you reviewed) \xB7 Discard: memory-reject --id <targetKey>");
   return lines.join("\n");
 }
 function renderDetail(v) {
@@ -19220,14 +19272,14 @@ async function memoryDiffCmd(opts) {
     }
     const views = proposals.map((p2) => buildView(p2, state.view[p2.targetKey] ?? idx.entries[p2.targetKey], state));
     if (opts.json) {
-      console.log(JSON.stringify(views, null, 2));
+      console.log(JSON.stringify(opts.summary ? summarize(views) : views, null, 2));
       return;
     }
     if (opts.id) {
       console.log(views.length ? renderDetail(views[0]) : "No pending memory proposals.");
       return;
     }
-    console.log(renderList(views));
+    console.log(renderList(views, opts.summary));
   } catch (e) {
     if (opts.json) {
       console.log("[]");
@@ -19237,7 +19289,7 @@ async function memoryDiffCmd(opts) {
     console.error(`memory-diff: unable to read proposals (${msg})`);
   }
 }
-var FIELDS;
+var FIELDS, STALE_DAYS;
 var init_memory_diff = __esm({
   "src/commands/memory-diff.ts"() {
     "use strict";
@@ -19258,12 +19310,14 @@ var init_memory_diff = __esm({
       "validFrom",
       "validTo"
     ];
+    STALE_DAYS = 30;
   }
 });
 
 // src/commands/memory-approve.ts
 var memory_approve_exports = {};
 __export(memory_approve_exports, {
+  confirmedFor: () => confirmedFor,
   memoryApproveCmd: () => memoryApproveCmd
 });
 import { existsSync as existsSync25, readdirSync as readdirSync6, rmSync as rmSync5 } from "node:fs";
@@ -19304,7 +19358,7 @@ async function memoryApproveCmd(opts) {
   const rows = rowVersions(state, prop.proposal.entry);
   const now2 = combinedVersion(rows);
   const recorded = typeof prop.targetVersion === "string" ? prop.targetVersion : null;
-  if (recorded !== now2 && opts.confirmTarget !== now2) {
+  if (recorded !== now2 && ![opts.confirmTarget].flat().includes(now2)) {
     const was = prop.targetRows && typeof prop.targetRows === "object" ? prop.targetRows : null;
     const changed = Object.keys(rows).filter((id) => !was || was[id] !== rows[id]);
     const describe = changed.map((id) => {
@@ -19331,6 +19385,7 @@ async function memoryApproveCmd(opts) {
     path
   };
 }
+var confirmedFor;
 var init_memory_approve = __esm({
   "src/commands/memory-approve.ts"() {
     "use strict";
@@ -19340,6 +19395,10 @@ var init_memory_approve = __esm({
     init_path_guard();
     init_gate();
     init_evidence_time();
+    confirmedFor = (id, values = []) => values.flatMap((v) => {
+      const at = v.lastIndexOf("=");
+      return at < 0 ? [v] : v.slice(0, at) === id ? [v.slice(at + 1)] : [];
+    });
   }
 });
 
@@ -21610,6 +21669,25 @@ function readPackageVersion() {
   }
   return "0.0.0-unknown";
 }
+var collect = (value, previous) => [...previous ?? [], value];
+async function eachProposal(ids, one) {
+  const unique = [...new Set(ids)];
+  if (unique.length === 1) {
+    console.log(JSON.stringify(await one(unique[0])));
+    return;
+  }
+  const results = [];
+  for (const id of unique) {
+    try {
+      results.push({ id, ok: true, ...await one(id) });
+    } catch (e) {
+      results.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const failed = results.filter((r2) => !r2.ok).length;
+  console.log(JSON.stringify({ done: results.length - failed, failed, results }, null, 2));
+  if (failed > 0) process.exitCode = 1;
+}
 async function run(argv) {
   const program2 = new Command();
   program2.name("memarium-plugin").description("Memarium Claude Code plugin internal CLI (invoked by skills, not by users)").version(readPackageVersion(), "-v, --version", "print the installed plugin version");
@@ -21645,9 +21723,9 @@ async function run(argv) {
     const report = await skipWriteCmd2({ inputPath: opts.input });
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   });
-  program2.command("memory-query").description("Load typed memory for the cwd's project and emit layered context (Core/Procedures/Semantic/Episodes/Conflicts) + primer.").option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())").option("--type <type>", "filter by memory type").option("--q <text>", "free-text query").action(async (opts) => {
-    const { memoryQueryCmd: memoryQueryCmd2 } = await Promise.resolve().then(() => (init_memory_query(), memory_query_exports));
-    await memoryQueryCmd2({ cwd: opts.cwd, type: opts.type, q: opts.q });
+  program2.command("memory-query").description("Load typed memory for the cwd's project and emit layered context (Core/Procedures/Semantic/Episodes/Conflicts) + primer.").option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())").option("--project <slug>", "use this project instead of resolving one from --cwd").option("--type <type>", "filter by memory type").option("--q <text>", "free-text query").option("--dedup-check", "before a write: the 5 current entries most like --q (episodic only with --type episodic) and the store/update/merge/skip choice; records no usage").action(async (opts) => {
+    const { memoryQueryCmd: memoryQueryCmd2, memoryDedupCheckCmd: memoryDedupCheckCmd2 } = await Promise.resolve().then(() => (init_memory_query(), memory_query_exports));
+    await (opts.dedupCheck ? memoryDedupCheckCmd2(opts) : memoryQueryCmd2(opts));
   });
   program2.command("memory-primer").description("Read-only: print the cwd project's primer markdown (used by the SessionStart hook). Never writes, always exits 0.").option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())").action(async (opts) => {
     const { memoryPrimerCmd: memoryPrimerCmd2 } = await Promise.resolve().then(() => (init_memory_primer(), memory_primer_exports));
@@ -21702,19 +21780,18 @@ async function run(argv) {
     const r2 = await memoryProposeCmd2({ inputPath: o2.input });
     console.log(JSON.stringify(r2));
   });
-  program2.command("memory-diff").description("Read-only: show pending local memory proposals as a diff vs current live memory. Never writes.").option("--id <targetKey>", "show only the proposal for this target (e.g. core/user-workflow)").option("--json", "emit a structured JSON array instead of a human report").action(async (o2) => {
+  program2.command("memory-diff").description("Read-only: show pending local memory proposals as a diff vs current live memory. Never writes.").option("--id <targetKey>", "show only the proposal for this target (e.g. core/user-workflow)").option("--json", "emit a structured JSON array instead of a human report").option("--summary", "only the queue's shape: counts by action/type/scope and the proposals needing a closer look").action(async (o2) => {
     const { memoryDiffCmd: memoryDiffCmd2 } = await Promise.resolve().then(() => (init_memory_diff(), memory_diff_exports));
-    await memoryDiffCmd2({ id: o2.id, json: o2.json });
+    await memoryDiffCmd2(o2);
   });
-  program2.command("memory-approve").description("Apply a pending local memory proposal to live memory, delete the proposal, and refresh affected primers.").requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)").option("--confirm-target <version>", "apply although the target changed after queuing; the current version memory-diff shows").action(async (o2) => {
-    const { memoryApproveCmd: memoryApproveCmd2 } = await Promise.resolve().then(() => (init_memory_approve(), memory_approve_exports));
-    const r2 = await memoryApproveCmd2({ id: o2.id, confirmTarget: o2.confirmTarget });
-    console.log(JSON.stringify(r2));
+  program2.command("memory-approve").description("Apply pending local memory proposals the reviewer names to live memory, delete them, and refresh affected primers. Each is checked on its own.").requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each reviewed proposal", collect).option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows. With several --id, bind each: <targetKey>=<version>", collect).action(async (o2) => {
+    const { memoryApproveCmd: memoryApproveCmd2, confirmedFor: confirmedFor2 } = await Promise.resolve().then(() => (init_memory_approve(), memory_approve_exports));
+    if (new Set(o2.id).size > 1 && o2.confirmTarget?.some((v) => !v.includes("="))) throw new Error("memory-approve: nothing was applied \u2014 with several --id, bind each confirmed version to its proposal: --confirm-target <targetKey>=<version>");
+    await eachProposal(o2.id, (id) => memoryApproveCmd2({ id, confirmTarget: confirmedFor2(id, o2.confirmTarget) }));
   });
-  program2.command("memory-reject").description("Discard a pending local memory proposal without applying it.").requiredOption("--id <targetKey>", "the proposal's target key (e.g. core/user-workflow)").action(async (o2) => {
+  program2.command("memory-reject").description("Discard pending local memory proposals the reviewer names without applying them.").requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each", collect).action(async (o2) => {
     const { memoryRejectCmd: memoryRejectCmd2 } = await Promise.resolve().then(() => (init_memory_reject(), memory_reject_exports));
-    const r2 = await memoryRejectCmd2({ id: o2.id });
-    console.log(JSON.stringify(r2));
+    await eachProposal(o2.id, (id) => memoryRejectCmd2({ id }));
   });
   program2.command("recall").description("Ranked recall over typed memory. Stage 1 = this command (scored episodes + facts + procedures for --q); stage 2 = Read the top entry paths.").option("--cwd <path>", "infer project from this cwd").option("--project <slug>", "force a specific project slug").option("--q <text>", "task keywords to score against (title/summary/entities + file/commit overlap)").option("--all", "recall across every project (no cwd/project filter)").option("--limit <n>", "max hits to return (default 25)", (v) => parseInt(v, 10)).action(async (opts) => {
     const { recallCmd: recallCmd2 } = await Promise.resolve().then(() => (init_recall(), recall_exports));
