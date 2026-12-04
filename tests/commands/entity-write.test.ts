@@ -69,6 +69,21 @@ describe("entityWriteCmd", () => {
     expect(idx.entries[lockedRow.id]).toEqual(lockedRow);
   });
 
+  it("still skips a locked page whose hand edit left an extra blank line after the frontmatter", async () => {
+    const mdPath = join(repo, "memory/entities/code-demo/spool-writer.md");
+    mkdirSync(join(repo, "memory/entities/code-demo"), { recursive: true });
+    const handEdited = "---\nid: entity/code-demo/spool-writer\nkind: symbol\nlocked: true\n---\n\n\n# SpoolWriter\n\nKEEP ME\n";
+    writeFileSync(mdPath, handEdited);
+    const input = join(fakeHome, "entities.json");
+    writeFileSync(input, JSON.stringify([{ entry: makeEntry(), body: "agent rewrite" }]));
+
+    const { entityWriteCmd } = await import("../../src/commands/entity-write.js");
+    const report = await entityWriteCmd({ inputPath: input });
+
+    expect(report).toMatchObject({ written: 0, skippedLocked: ["entity/code-demo/spool-writer"] });
+    expect(readFileSync(mdPath, "utf8")).toBe(handEdited);
+  });
+
   it("overwrites unlocked legacy pages as before, and a payload cannot set the lock", async () => {
     const mdPath = join(repo, "memory/entities/code-demo/spool-writer.md");
     mkdirSync(join(repo, "memory/entities/code-demo"), { recursive: true });
