@@ -123,13 +123,34 @@ describe("memory-approve / memory-reject with several --id", () => {
   it("a confirmed version approves only the proposal whose target is at that version", async () => {
     await queue(B, { versioned: false });
     await queue(C, { versioned: false });
-    const r = JSON.parse(await cli("memory-approve", "--id", B.id, "--id", C.id, "--confirm-target", await currentVersion(C.id)));
+    const r = JSON.parse(await cli("memory-approve", "--id", B.id, "--id", C.id, "--confirm-target", `${C.id}=${await currentVersion(C.id)}`));
     expect(r.results.map((x: { id: string; ok: boolean }) => [x.id, x.ok])).toEqual([[B.id, false], [C.id, true]]);
     expect(Object.keys(live())).toEqual([C.id]);
 
     // One id keeps the single-id report.
     expect(JSON.parse(await cli("memory-approve", "--id", B.id, "--confirm-target", await currentVersion(B.id)))).toMatchObject({ applied: 1 });
     expect(Object.keys(live()).sort()).toEqual([B.id, C.id]);
+  });
+
+  it("a version bound to one id does not confirm another proposal whose rows are at the same version", async () => {
+    const X = entry("procedural/p/x", "use the x flow", { supersedes: "procedural/p/y" }); // target procedural/p/y
+    const Y = entry("procedural/p/y", "use the y flow", { supersedes: "procedural/p/x" }); // target procedural/p/x
+    await queue(X, { versioned: false });
+    await queue(Y, { versioned: false });
+    const v = await currentVersion("procedural/p/x");
+    expect(await currentVersion("procedural/p/y")).toBe(v); // same rows, same version
+    const r = JSON.parse(await cli("memory-approve", "--id", "procedural/p/y", "--id", "procedural/p/x", "--confirm-target", `procedural/p/x=${v}`));
+    expect(r.results.map((x: { id: string; ok: boolean }) => [x.id, x.ok])).toEqual([["procedural/p/y", false], ["procedural/p/x", true]]);
+    expect(await pending()).toEqual(["procedural/p/y"]);
+  });
+
+  it("with several --id, a bare --confirm-target version is refused before anything is applied", async () => {
+    await queue(A);
+    await queue(B, { versioned: false });
+    await expect(cli("memory-approve", "--id", A.id, "--id", B.id, "--confirm-target", await currentVersion(B.id)))
+      .rejects.toThrow(/nothing was applied[\s\S]*--confirm-target <targetKey>=<version>/);
+    expect(live()).toEqual({});
+    expect(await pending()).toEqual([A.id, B.id]);
   });
 
   it("reject discards each named proposal, reports an unknown id, and applies nothing", async () => {

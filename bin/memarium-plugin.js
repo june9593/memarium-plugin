@@ -16502,7 +16502,7 @@ var init_memory_query = __esm({
     init_primer();
     init_cold_pass();
     DEDUP_TOP_N = 5;
-    DEDUP_DECIDE = "Pick one for the item you are about to write. store: none of these says it; write it under a new id. update: one says the same thing with a value that changed; rewrite that entry under its id. merge: it adds to one of these; write the combined entry under that id. update and merge keep the entry's sourceSessions and add the session that shows the change. skip: one already covers it; write nothing. A core/procedural/pinned entry changes only through memory-propose.";
+    DEDUP_DECIDE = "Pick one for the item you are about to write. store: none of these says it; write it under a new id. update: one says the same thing with a value that changed; rewrite that entry under its id. merge: it adds to one of these; write the combined entry under that id. update and merge keep the entry's sourceSessions and add the session that shows the change. skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
     BUMP_TOP_N = 5;
   }
 });
@@ -19317,6 +19317,7 @@ var init_memory_diff = __esm({
 // src/commands/memory-approve.ts
 var memory_approve_exports = {};
 __export(memory_approve_exports, {
+  confirmedFor: () => confirmedFor,
   memoryApproveCmd: () => memoryApproveCmd
 });
 import { existsSync as existsSync25, readdirSync as readdirSync6, rmSync as rmSync5 } from "node:fs";
@@ -19384,6 +19385,7 @@ async function memoryApproveCmd(opts) {
     path
   };
 }
+var confirmedFor;
 var init_memory_approve = __esm({
   "src/commands/memory-approve.ts"() {
     "use strict";
@@ -19393,6 +19395,10 @@ var init_memory_approve = __esm({
     init_path_guard();
     init_gate();
     init_evidence_time();
+    confirmedFor = (id, values = []) => values.flatMap((v) => {
+      const at = v.lastIndexOf("=");
+      return at < 0 ? [v] : v.slice(0, at) === id ? [v.slice(at + 1)] : [];
+    });
   }
 });
 
@@ -21778,9 +21784,10 @@ async function run(argv) {
     const { memoryDiffCmd: memoryDiffCmd2 } = await Promise.resolve().then(() => (init_memory_diff(), memory_diff_exports));
     await memoryDiffCmd2(o2);
   });
-  program2.command("memory-approve").description("Apply pending local memory proposals the reviewer names to live memory, delete them, and refresh affected primers. Each is checked on its own.").requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each reviewed proposal", collect).option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows for that proposal (repeatable)", collect).action(async (o2) => {
-    const { memoryApproveCmd: memoryApproveCmd2 } = await Promise.resolve().then(() => (init_memory_approve(), memory_approve_exports));
-    await eachProposal(o2.id, (id) => memoryApproveCmd2({ id, confirmTarget: o2.confirmTarget }));
+  program2.command("memory-approve").description("Apply pending local memory proposals the reviewer names to live memory, delete them, and refresh affected primers. Each is checked on its own.").requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each reviewed proposal", collect).option("--confirm-target <version>", "apply although a target changed after queuing; the current version memory-diff shows. With several --id, bind each: <targetKey>=<version>", collect).action(async (o2) => {
+    const { memoryApproveCmd: memoryApproveCmd2, confirmedFor: confirmedFor2 } = await Promise.resolve().then(() => (init_memory_approve(), memory_approve_exports));
+    if (new Set(o2.id).size > 1 && o2.confirmTarget?.some((v) => !v.includes("="))) throw new Error("memory-approve: nothing was applied \u2014 with several --id, bind each confirmed version to its proposal: --confirm-target <targetKey>=<version>");
+    await eachProposal(o2.id, (id) => memoryApproveCmd2({ id, confirmTarget: confirmedFor2(id, o2.confirmTarget) }));
   });
   program2.command("memory-reject").description("Discard pending local memory proposals the reviewer names without applying them.").requiredOption("--id <targetKey>", "a proposal's target key (e.g. core/user-workflow); repeat for each", collect).action(async (o2) => {
     const { memoryRejectCmd: memoryRejectCmd2 } = await Promise.resolve().then(() => (init_memory_reject(), memory_reject_exports));

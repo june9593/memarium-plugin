@@ -38,7 +38,7 @@ const DEDUP_DECIDE = "Pick one for the item you are about to write. store: none 
   "update: one says the same thing with a value that changed; rewrite that entry under its id. " +
   "merge: it adds to one of these; write the combined entry under that id. " +
   "update and merge keep the entry's sourceSessions and add the session that shows the change. " +
-  "skip: one already covers it; write nothing. A core/procedural/pinned entry changes only through memory-propose.";
+  "skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
 
 export interface DedupCheckResult {
   project: string | null;
