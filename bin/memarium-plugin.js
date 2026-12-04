@@ -16941,9 +16941,14 @@ var retro_gate_exports = {};
 __export(retro_gate_exports, {
   RETRO_REASON: () => RETRO_REASON,
   decideRetroGate: () => decideRetroGate,
-  retroGateCmd: () => retroGateCmd
+  retroGateCmd: () => retroGateCmd,
+  retroPromptedEarlier: () => retroPromptedEarlier
 });
 import { readFileSync as readFileSync16, existsSync as existsSync16, openSync as openSync2, fstatSync, readSync, closeSync as closeSync2 } from "node:fs";
+function minCalls(env2) {
+  const raw = env2.MEMARIUM_RETRO_MIN_CALLS?.trim();
+  return raw && /^\d+$/.test(raw) ? Number(raw) : DEFAULT_MIN_CALLS;
+}
 function contentText(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.map((b2) => record(b2).text).filter((s) => typeof s === "string").join("\n");
@@ -16989,11 +16994,11 @@ function committed(result) {
   const commit = record(record(result.meta.gitOperation).commit);
   return commit.kind === "committed" && typeof commit.sha === "string" && /^[a-f0-9]{40,64}$/i.test(commit.sha);
 }
-function decideRetroGate(evt, rows, env2 = {}) {
+function decideRetroGate(evt, rows, env2 = {}, promptedEarlier = () => false) {
   if (evt.stop_hook_active || env2.MEMARIUM_RETRO_HOOK === "0") return { block: false };
   let lastUser = -1;
   rows.forEach((row, i2) => {
-    if (row.isMeta) return;
+    if (row.isMeta || row.isCompactSummary) return;
     const msg = row.message ?? row;
     if (msg.role !== "user") return;
     const c3 = msg.content;
@@ -17002,9 +17007,11 @@ function decideRetroGate(evt, rows, env2 = {}) {
   });
   const calls = /* @__PURE__ */ new Map();
   const results = /* @__PURE__ */ new Map();
+  const modelCalls = /* @__PURE__ */ new Set();
   for (const row of rows.slice(lastUser + 1)) {
     if (row.isMeta) continue;
     const msg = row.message ?? row;
+    if (msg.role === "assistant" && typeof row.message?.id === "string") modelCalls.add(row.message.id);
     if (!Array.isArray(msg.content)) continue;
     const blocks = msg.content.map(record);
     const resultBlocks = blocks.filter((b2) => b2.type === "tool_result");
@@ -17039,7 +17046,18 @@ function decideRetroGate(evt, rows, env2 = {}) {
       captured ||= captureReceipt(result, bash.retro);
     }
   }
-  return mutation && !alreadyPrompted && !captured && !captureDeclined ? { block: true, reason: RETRO_REASON } : { block: false };
+  if (!mutation || alreadyPrompted || captured || captureDeclined) return { block: false };
+  return modelCalls.size >= minCalls(env2) || !promptedEarlier() ? { block: true, reason: RETRO_REASON } : { block: false };
+}
+function retroPromptedEarlier(path) {
+  const buf = readFileSync16(path);
+  return PRIOR_PROMPT.some((marker) => {
+    for (let i2 = buf.indexOf(marker); i2 >= 0; i2 = buf.indexOf(marker, i2 + 1)) {
+      const end = buf.indexOf(10, i2);
+      if (/This turn may have changed files\..*memarium:memarium-retro/.test(buf.toString("utf8", buf.lastIndexOf(10, i2) + 1, end < 0 ? buf.length : end))) return true;
+    }
+    return false;
+  });
 }
 function readTailLines(path, cap) {
   const fd = openSync2(path, "r");
@@ -17077,22 +17095,24 @@ async function retroGateCmd() {
         return null;
       }
     }).filter((x2) => x2 !== null);
-    const decision = decideRetroGate(evt, rows, process.env);
+    const decision = decideRetroGate(evt, rows, process.env, () => retroPromptedEarlier(tp));
     if (decision.block) {
       process.stdout.write(JSON.stringify({ decision: "block", reason: decision.reason }) + "\n");
     }
   } catch {
   }
 }
-var record, RETRO_REASON, MUTATION_TOOLS, RETRO_SKILL;
+var record, RETRO_REASON, DEFAULT_MIN_CALLS, MUTATION_TOOLS, RETRO_SKILL, PRIOR_PROMPT;
 var init_retro_gate = __esm({
   "src/commands/retro-gate.ts"() {
     "use strict";
     init_retro_evidence();
     record = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
-    RETRO_REASON = `This turn may have changed files. Before you stop, check whether it produced ONE reusable insight: invoke the Skill tool with skill: "memarium:memarium-retro" and follow its fact-hygiene and dedup steps. If nothing is durably reusable, or it is already captured, end the turn without another message to the user; never manufacture a memory for this hook. If you save or propose one, say so in one short sentence in the user's language. Respect any user refusal of recall/capture and do not retry a denied operation. Proposals still require human approval.`;
+    RETRO_REASON = `This turn may have changed files. Before you stop, check whether it produced ONE reusable insight: invoke the Skill tool with skill: "memarium:memarium-retro" and follow its fact-hygiene and dedup steps. Never manufacture a memory for this hook. Close with one short sentence in the user's language: what you saved or proposed, or that nothing new was saved. Respect any user refusal of recall/capture and do not retry a denied operation. Proposals still require human approval.`;
+    DEFAULT_MIN_CALLS = 10;
     MUTATION_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
     RETRO_SKILL = "memarium:memarium-retro";
+    PRIOR_PROMPT = ['"hookEvent":"Stop"', '"subtype":"stop_hook_summary"', '"content":"Stop hook feedback:'];
   }
 });
 
