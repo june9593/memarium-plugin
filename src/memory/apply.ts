@@ -780,6 +780,8 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[], opt
         entry.sourceSessions = uni(entry.sourceSessions, prior.sourceSessions);
         entry.sourceFiles = uni(entry.sourceFiles, prior.sourceFiles);
         entry.sourceCommits = uni(entry.sourceCommits, prior.sourceCommits);
+        // Optional source anchors keep the prior ones too (an empty union is dropped at render).
+        entry.evidence = uni(Array.isArray(entry.evidence) ? entry.evidence : [], prior.evidence);
       }
       // The same id in the cross-device overlay: this write becomes the local
       // copy readers see in place of it, so it keeps that copy's receipts (its
@@ -792,6 +794,7 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[], opt
         entry.sourceSessions = uni(entry.sourceSessions, remote.sourceSessions);
         entry.sourceFiles = uni(entry.sourceFiles, remote.sourceFiles);
         entry.sourceCommits = uni(entry.sourceCommits, remote.sourceCommits);
+        entry.evidence = uni(Array.isArray(entry.evidence) ? entry.evidence : [], remote.evidence);
         const remoteDay = calendarDate(remote.updatedAt);
         const ownDay = calendarDate(entry.updatedAt);
         if (remoteDay !== null && (ownDay === null || ownDay < remoteDay)) entry.updatedAt = String(remote.updatedAt);

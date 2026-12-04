@@ -151,6 +151,10 @@ Readers return their threads' episodics (P4); merge them and continue at P4b.
   `status: "active"`, `importance` 0–5, `confidence` 0–1, **`sourceSessions`**
   (full `sessionId` values: the digest receipt — wrong or missing, the session
   re-digests forever), repo-relative `sourceFiles`, `sourceCommits`, `entities`.
+- Optional `evidence` (any type) for an important fact or decision: the lines you
+  read it from, `["<tool>:<sessionId>#L<start>-L<end>"]` (or `#L<line>`), numbered
+  as in the md you Read (TOC `→L<line>`). It is a pointer for `memory-evidence`,
+  never a receipt — it does not replace `sourceSessions`.
 - `body`: `## Context / ## What worked / ## Dead ends / ## Open questions /
   ## Decisions` + `**Work status:** shipped|in-progress|blocked|abandoned`.
   Write `(none)` for an empty section; never drop Dead ends.
