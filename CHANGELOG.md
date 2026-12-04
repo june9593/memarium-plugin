@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.22.13 — 2026-12-03
+
+### Chinese Q&A and entity queries match; exact code symbols get a small boost
+
+- Q&A (`qa-query`) and entity (`entity-query`) ranking split only ASCII words,
+  so a pure-Chinese query scored zero against every entry and the order fell
+  back to scope, recency and id. Both now use memory recall's tokenizer: ASCII
+  words plus pairs of adjacent Han characters.
+- When a query names an exact identifier (`camelCase`, `snake_case`,
+  `SCREAMING_SNAKE`), an error name or code (`TypeError`, `ENOENT`, any case), a
+  path or file name (`src/qa/score.ts`, `index.qa.json`) or a `backtick`
+  quotation, an entry that already matches the query and contains that exact
+  symbol gets +3 per symbol, shown as `code×N`. `config.json` does not count
+  inside `config.json.example`. The bonus never creates a match on its own, so
+  plain English, Chinese and empty queries rank as before.
+
 ## 0.22.12 — 2026-12-02
 
 ### Tidy-up no longer archives current rules for a missing source or a pending decision

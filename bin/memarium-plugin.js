@@ -15806,12 +15806,9 @@ var init_skip_write = __esm({
   }
 });
 
-// src/memory/score.ts
+// src/memory/tokenize.ts
 function asciiWords(s) {
   return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t2) => t2.length > 1);
-}
-function tokenize(s) {
-  return [...asciiWords(s), ...hanPairs(s)];
 }
 function hanPairs(s) {
   const pairs = [];
@@ -15821,6 +15818,36 @@ function hanPairs(s) {
   }
   return pairs;
 }
+function tokenize(s) {
+  return [...asciiWords(s), ...hanPairs(s)];
+}
+function isCodeWord(w) {
+  return /[a-z0-9][A-Z]/.test(w) || /[A-Za-z0-9]_[A-Za-z0-9]/.test(w) || /^[A-Za-z]\w*(?:Error|Exception)$/.test(w) || ERRNO.test(w) || /\w\/\w/.test(w) || /^[\w-]{2,}(?:\.[\w-]+)*\.[A-Za-z]\w*$/.test(w);
+}
+function codeSignals(query) {
+  const quoted = Array.from(query.matchAll(/`([^`\n]+)`/g), (m) => trimPath(m[1].trim()));
+  const words = (query.match(/[\w./~-]+/g) ?? []).map(trimPath).filter(isCodeWord);
+  const all = [...quoted, ...words].map((s) => s.toLowerCase());
+  return [...new Set(all)].filter((s) => s.length >= 3 && !/\p{Script=Han}/u.test(s));
+}
+function codeSignalMatcher(query) {
+  const patterns = codeSignals(query).map((s) => new RegExp(`(?<![a-z0-9_])${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_]|\\.[a-z0-9_])`));
+  return (text2) => {
+    const hay = text2.toLowerCase();
+    return patterns.filter((re) => re.test(hay)).length;
+  };
+}
+var CODE_SIGNAL_BONUS, ERRNO, trimPath;
+var init_tokenize = __esm({
+  "src/memory/tokenize.ts"() {
+    "use strict";
+    CODE_SIGNAL_BONUS = 3;
+    ERRNO = /^E(?:ACCES|ADDRINUSE|AGAIN|BADF|BUSY|CONNREFUSED|CONNRESET|EXIST|INVAL|ISDIR|MFILE|NOENT|NOMEM|NOSPC|NOTDIR|NOTEMPTY|NOTFOUND|PERM|PIPE|ROFS|TIMEDOUT)$/i;
+    trimPath = (s) => s.replace(/^[./~]+|[./~]+$/g, "");
+  }
+});
+
+// src/memory/score.ts
 function num(v, dflt = 0) {
   return typeof v === "number" && isFinite(v) ? v : dflt;
 }
@@ -15901,18 +15928,25 @@ function scoreArchived(entries, q2) {
 }
 function rankMemories(list, q2) {
   const qTokens = new Set(tokenize(q2.text));
+  const codeHits = codeSignalMatcher(q2.text);
   const out = [];
   for (const e of list) {
     if (typeof e.id !== "string" || e.id === "") continue;
     let score = 0;
     const why = [];
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize(keywordText(e)));
+      const text2 = keywordText(e);
+      const haystack = new Set(tokenize(text2));
       let hits = 0;
       for (const t2 of qTokens) if (haystack.has(t2)) hits++;
       if (hits > 0) {
         score += hits * 5;
         why.push(`keyword\xD7${hits}`);
+      }
+      const code = hits > 0 ? codeHits(text2) : 0;
+      if (code > 0) {
+        score += code * CODE_SIGNAL_BONUS;
+        why.push(`code\xD7${code}`);
       }
     }
     if (q2.project && e.scope === `project:${q2.project}`) {
@@ -15963,6 +15997,7 @@ var init_score = __esm({
     "use strict";
     init_dates();
     init_evidence_time();
+    init_tokenize();
     CJK_FUNCTION_WORDS = /* @__PURE__ */ new Set([
       "\u4E3A\u4EC0\u4E48",
       "\u600E\u4E48\u6837",
@@ -17303,9 +17338,6 @@ var init_entity_index = __esm({
 });
 
 // src/entity/score.ts
-function tokenize2(s) {
-  return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t2) => t2.length > 1);
-}
 function isEligible2(e, q2) {
   if (q2.kind && e.kind !== q2.kind) return false;
   if (e.scope === "global" || e.scope === "user") return true;
@@ -17313,19 +17345,26 @@ function isEligible2(e, q2) {
   return q2.project === null;
 }
 function scoreEntities(entries, q2) {
-  const qTokens = new Set(tokenize2(q2.text));
+  const qTokens = new Set(tokenize(q2.text));
+  const codeHits = codeSignalMatcher(q2.text);
   const out = [];
   for (const e of entries) {
     if (!isEligible2(e, q2)) continue;
     let score = 0;
     const why = [];
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize2(`${e.title} ${e.aliases.join(" ")} ${e.relatedEntities.join(" ")}`));
+      const text2 = `${e.title} ${e.aliases.join(" ")} ${e.relatedEntities.join(" ")}`;
+      const haystack = new Set(tokenize(text2));
       let hits = 0;
       for (const t2 of qTokens) if (haystack.has(t2)) hits++;
       if (hits > 0) {
         score += hits * 5;
         why.push(`name\xD7${hits}`);
+      }
+      const code = hits > 0 ? codeHits(text2) : 0;
+      if (code > 0) {
+        score += code * CODE_SIGNAL_BONUS;
+        why.push(`code\xD7${code}`);
       }
     }
     if (q2.project && e.scope === `project:${q2.project}`) {
@@ -17353,6 +17392,7 @@ function recencyBoost2(updatedAt, now2) {
 var init_score2 = __esm({
   "src/entity/score.ts"() {
     "use strict";
+    init_tokenize();
   }
 });
 
@@ -17791,9 +17831,6 @@ var init_qa_index = __esm({
 });
 
 // src/qa/score.ts
-function tokenize3(s) {
-  return s.toLowerCase().split(/[^a-z0-9_]+/).filter((t2) => t2.length > 1);
-}
 function isEligible3(e, q2) {
   if (q2.kind && e.kind !== q2.kind) return false;
   if (e.scope === "global" || e.scope === "user") return true;
@@ -17809,19 +17846,26 @@ function recencyBoost3(updatedAt, now2) {
   return 0;
 }
 function scoreQa(entries, q2) {
-  const qTokens = new Set(tokenize3(q2.text));
+  const qTokens = new Set(tokenize(q2.text));
+  const codeHits = codeSignalMatcher(q2.text);
   const out = [];
   for (const e of entries) {
     if (!isEligible3(e, q2)) continue;
     let score = 0;
     const why = [];
     if (qTokens.size > 0) {
-      const haystack = new Set(tokenize3(`${e.question} ${e.answerSummary} ${e.tags.join(" ")}`));
+      const text2 = `${e.question} ${e.answerSummary} ${e.tags.join(" ")}`;
+      const haystack = new Set(tokenize(text2));
       let hits = 0;
       for (const t2 of qTokens) if (haystack.has(t2)) hits++;
       if (hits > 0) {
         score += hits * 5;
         why.push(`text\xD7${hits}`);
+      }
+      const code = hits > 0 ? codeHits(text2) : 0;
+      if (code > 0) {
+        score += code * CODE_SIGNAL_BONUS;
+        why.push(`code\xD7${code}`);
       }
     }
     if (q2.project && e.scope === `project:${q2.project}`) {
@@ -17841,6 +17885,7 @@ function scoreQa(entries, q2) {
 var init_score3 = __esm({
   "src/qa/score.ts"() {
     "use strict";
+    init_tokenize();
   }
 });
 
@@ -17925,7 +17970,7 @@ function nearDuplicatePairs(entries, threshold = 0.8, candidateStatuses = /* @__
   for (const e of candidates) {
     const key = JSON.stringify([e.type, e.scope, e.project ?? "_global"]);
     const arr4 = buckets.get(key) ?? [];
-    arr4.push({ e, tokens: tokenize4(`${textOf(e.title)} ${textOf(e.summary)}`) });
+    arr4.push({ e, tokens: tokenize2(`${textOf(e.title)} ${textOf(e.summary)}`) });
     buckets.set(key, arr4);
   }
   const pairs = [];
@@ -18196,14 +18241,14 @@ ${e.summary}`)) {
     suggestions
   };
 }
-var tokenize4, textOf, jaccard, daysBetween;
+var tokenize2, textOf, jaccard, daysBetween;
 var init_lint = __esm({
   "src/memory/lint.ts"() {
     "use strict";
     init_leak_scan();
     init_known_sessions();
     init_dates();
-    tokenize4 = (s) => new Set(s.toLowerCase().split(/[^a-z0-9_]+/).filter((t2) => t2.length > 1));
+    tokenize2 = (s) => new Set(s.toLowerCase().split(/[^a-z0-9_]+/).filter((t2) => t2.length > 1));
     textOf = (v) => typeof v === "string" ? v : "";
     jaccard = (a, b2) => {
       if (a.size === 0 && b2.size === 0) return 0;
