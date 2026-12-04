@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.23.2 — 2026-12-04
+
+### Documentation: 0.23.1 highlights and measured numbers
+
+- README and the project page describe 0.23.1's retrieval (IDF with a mild
+  length norm, an exact code-symbol boost, Chinese character pairs in memory,
+  Q&A and entity recall), proposal review at scale, the pre-write similarity
+  check, anti-reflow frames, locked entity pages and the quieter Stop retro.
+- A new "Retrieval & runtime numbers" section reports retrieval-only Recall@5
+  and MRR on a trimmed public LongMemEval slice and on the author's private
+  sets, each with its size, definition and limits, plus runtime figures from
+  the author's own logs.
+- The project page now matches the README on local proposals, usage counters
+  and what `finalize` does with Git.
+
+Documentation and release metadata only.
+
 ## 0.23.1 — 2026-12-04
 
 ### Rare words and names outweigh common ones in recall

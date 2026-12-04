@@ -62,7 +62,10 @@ import Base from "../layouts/Base.astro";
           <li><strong>facts</strong> — distilled <code>semantic</code> /
             <code>procedural</code> / <code>core</code> memory, an
             <strong>entity wiki</strong>, and a <strong>Q&amp;A</strong> layer,
-            scored for recall.</li>
+            scored for recall. Before a write, <code>memory-query --dedup-check</code>
+            lists the 5 closest entries (store / update / merge / skip); an entity
+            page you hand-edit can be locked with <code>locked: true</code>; an AI
+            suggestion is recorded as a decision only once you adopt it.</li>
         </ul>
         <p>
           Auto-detects project from cwd; in non-project dirs it asks before
@@ -77,7 +80,9 @@ import Base from "../layouts/Base.astro";
         </p>
         <ul style="color: var(--olive-gray); padding-left: var(--space-6);">
           <li><strong>Stage 1</strong> — one ranked query over the typed-memory
-            index: the top episodes + matching facts, each with a
+            index (rare words outweigh common ones by IDF, exact code symbols get a
+            boost, Chinese matches by character pairs): the top episodes + matching
+            facts, each with a
             <code>whyRecalled</code> reason (cheap, no full bodies).</li>
           <li><strong>Stage 2</strong> — Read the few entries you actually
             need, full body.</li>
@@ -90,7 +95,10 @@ import Base from "../layouts/Base.astro";
       <div class="feature-card">
         <h3><code>/memarium-context</code></h3>
         <p>Load broader project context: rules, procedures, facts, episodes,
-          entities, Q&amp;A, conflicts, and proposals awaiting human review.</p>
+          entities, Q&amp;A, conflicts, and proposals awaiting human review.
+          <code>memory-diff --summary</code> shows the review queue's shape; approve
+          or reject several proposals by naming each <code>--id</code>, and each
+          still gets its full check.</p>
       </div>
       <div class="feature-card">
         <h3><code>/memarium-retro</code></h3>
@@ -159,6 +167,33 @@ three suspect call sites flagged in the episode?</pre>
     </div>
   </section>
 
+  <section class="container">
+    <h2>Why Markdown-first works: measured</h2>
+    <p>
+      No vector database: memory is plain Markdown, and recall ranks its index
+      lexically, with IDF
+      weighting, a mild length norm, a boost for exact code symbols and
+      character pairs for Chinese, and every result says why it was recalled.
+      Retrieval-stage numbers, with no LLM in the loop:
+    </p>
+    <table>
+      <thead><tr><th>Set</th><th>memarium 0.23.1 R@5 · MRR</th><th>Plain BM25</th></tr></thead>
+      <tbody>
+        <tr><td>LongMemEval slice, 20 scored questions (public: LongMemEval-cleaned, MIT)</td><td><strong>0.95 · 0.96</strong> (0.88 · 0.92 before IDF)</td><td>0.95 · 0.93</td></tr>
+        <tr><td>Frozen workspace snapshot, 45 queries (author's private data)</td><td><strong>0.98 · 0.90</strong></td><td>0.91 · 0.89</td></tr>
+        <tr><td>Synthetic Chinese / mixed set, 43 queries (author's private fixture)</td><td><strong>0.95 · 0.92</strong></td><td>0.98 · 0.93</td></tr>
+      </tbody>
+    </table>
+    <p class="muted small">
+      The LongMemEval slice keeps only user and evidence turns, so it compares
+      retrievers and is not comparable with published LongMemEval results. Over
+      30 days of the author's Claude Code logs, the SessionStart hook ran in p50
+      0.17 s, and a retro continuation's first request read p50 99.7% of its
+      input from the prompt cache. Set sizes, definitions and limits are in the
+      <a href="https://github.com/june9593/memarium-plugin#retrieval--runtime-numbers">README</a>.
+    </p>
+  </section>
+
   <section class="container" id="install">
     <h2>Install</h2>
     <p>
@@ -177,7 +212,7 @@ three suspect call sites flagged in the episode?</pre>
   <section class="container">
     <h2>Files written</h2>
     <p>
-      Everything stays under <code>~/.memarium/session-repo/</code>:
+      Memory and sessions live under <code>~/.memarium/session-repo/</code>:
     </p>
     <ul style="color: var(--olive-gray); padding-left: var(--space-6); font-family: var(--font-mono); font-size: 0.95rem;">
       <li><code>raw_sessions/&lt;tool&gt;/&lt;project&gt;/&lt;date&gt;/*.md</code> — rendered copies of your sessions</li>
@@ -186,9 +221,17 @@ three suspect call sites flagged in the episode?</pre>
       <li><code>.memarium/index.memory.json</code> — typed-memory index (+ <code>index.entity.json</code> / <code>index.qa.json</code>)</li>
     </ul>
     <p style="margin-top: var(--space-4);">
-      The plugin <strong>does not</strong> create or modify <code>.git/</code>
-      or any of the optional npm CLI's config files — those are owned by
-      the cross-device sync tool when present.
+      Device-local review proposals and recall usage counts are kept beside it,
+      in <code>~/.memarium/local-proposals/</code> and <code>~/.memarium/usage/</code>.
+      At the end of a digest, <code>finalize</code> makes the session repo a Git
+      repository if it is not one yet and commits only the paths the plugin
+      writes. It pushes only when the optional npm CLI has already set up a
+      remote; the plugin never configures one or touches the CLI's config files.
+    </p>
+    <p style="margin-top: var(--space-4);">
+      Memarium frames its own primer and recall output. When sessions are
+      rendered here, each complete frame collapses to a one-line placeholder,
+      so a later digest cannot re-learn memory from its own recall.
     </p>
   </section>
 
@@ -220,7 +263,7 @@ memarium init</pre>
       <li><a href="https://github.com/june9593/memarium">Sibling: memarium npm CLI for cross-device sync</a></li>
     </ul>
     <p class="muted small" style="margin-top: var(--space-6);">
-      MIT licensed · comprehensive Vitest suite covering autonomy, scan,
+      MIT licensed · deterministic Vitest suite (100 test files; 1,334 passing, 2 skipped) covering autonomy, scan,
       orchestrator, digest and memory · self-contained esbuild bundle, no
       runtime <code>npm install</code> required.
     </p>
