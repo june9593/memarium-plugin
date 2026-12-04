@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.1 — 2026-12-04
+
+### Rare words and names outweigh common ones in recall
+
+- Memory recall weights each query word by its inverse document frequency over
+  the entries being ranked, with a mild length norm (BM25-style, without term
+  frequency), so a rare word, name or Chinese character pair outweighs a common
+  one. Any keyword hit also carries a base above the importance cap, so
+  importance alone never outranks a content match. On an offline LongMemEval
+  slice (20 scored questions) Recall@5 rises from 0.88 to 0.95 and MRR from
+  0.92 to 0.96; a real-retrieval set goes from 0.96 to 0.98 and a CJK fixture
+  is unchanged.
+- The cold-storage pass filters archived entries by project, type and
+  restorability before ranking them, so another project's archive cannot shift
+  this project's weights.
+- A malformed title or summary ranks as empty text instead of matching words
+  such as "null".
+
 ## 0.23.0 — 2026-12-04
 
 ### Fewer, shorter Stop retros

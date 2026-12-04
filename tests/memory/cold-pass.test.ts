@@ -587,3 +587,15 @@ describe("round-33 — a WRITABLE id is not automatically a SHELL-SAFE id", () =
     expect(s).toMatch(/unsafe to use in a command/);
   });
 });
+
+describe("cold-pass keyword weights", () => {
+  it("ranks this project's archive the same whatever other projects have archived", () => {
+    const own = { "semantic/p/a": arch("semantic/p/a", { title: "sqlite", summary: "", entities: [] }),
+      "semantic/p/b": arch("semantic/p/b", { title: "recovery", summary: "", entities: [] }) };
+    const others = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`semantic/q/s${i}`,
+      arch(`semantic/q/s${i}`, { scope: "project:q", project: "q", title: "sqlite", summary: "", entities: [] })]));
+    const cold = (entries: Record<string, MemoryEntry>) =>
+      runColdPass({ entries, scored: [], query: Q({ text: "sqlite recovery" }), sources: {} }).map((h) => h.id);
+    expect(cold({ ...own, ...others })).toEqual(cold(own));
+  });
+});
