@@ -17192,69 +17192,6 @@ var init_render2 = __esm({
   }
 });
 
-// src/commands/entity-write.ts
-var entity_write_exports = {};
-__export(entity_write_exports, {
-  entityWriteCmd: () => entityWriteCmd
-});
-import { existsSync as existsSync17, mkdirSync as mkdirSync10, readFileSync as readFileSync17, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
-import { dirname as dirname6, join as join20, resolve as resolve6, sep as sep5 } from "node:path";
-function entityPath(e) {
-  const scopeDir = e.project ?? "_global";
-  const slug = e.id.split("/").pop() ?? e.id;
-  return `memory/entities/${scopeDir}/${slug}.md`;
-}
-async function entityWriteCmd(opts) {
-  if (!opts.inputPath || !existsSync17(opts.inputPath)) {
-    throw new Error(`entity-write: --input JSON not found: ${opts.inputPath}`);
-  }
-  const items = JSON.parse(readFileSync17(opts.inputPath, "utf8"));
-  const cfg = readPluginConfig();
-  const idx = loadEntityIndex(cfg.repoPath);
-  let written = 0;
-  const paths = [];
-  for (const { entry, body } of items) {
-    if (entry.project === void 0) entry.project = null;
-    const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
-    const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    if (!isDate(entry.createdAt)) entry.createdAt = today;
-    if (!isDate(entry.updatedAt)) entry.updatedAt = today;
-    for (const k2 of ["aliases", "sourceMemoryIds", "sourceSessions", "sourceFiles", "relatedEntities"]) {
-      if (!Array.isArray(entry[k2])) entry[k2] = [];
-    }
-    normalizeEntityPageForWrite(entry);
-    entry.path = entityPath(entry);
-    const entRoot = resolve6(join20(cfg.repoPath, "memory", "entities"));
-    mkdirSync10(entRoot, { recursive: true });
-    const memRoot = entRoot;
-    const abs = resolve6(join20(cfg.repoPath, entry.path));
-    if (abs !== memRoot && !abs.startsWith(memRoot + sep5)) {
-      throw new Error(`entity-write: refusing to write outside memory/entities/: ${entry.path}`);
-    }
-    mkdirSync10(dirname6(abs), { recursive: true });
-    const realParent = realpathSync(dirname6(abs));
-    const realRoot = realpathSync(entRoot);
-    if (realParent !== realRoot && !realParent.startsWith(realRoot + sep5)) {
-      throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
-    }
-    const resolvedBody = body;
-    writeFileSync10(abs, renderEntityMarkdown(entry, resolvedBody));
-    upsertEntity(idx, entry);
-    written++;
-    paths.push(entry.path);
-  }
-  saveEntityIndex(cfg.repoPath, idx);
-  return { written, paths };
-}
-var init_entity_write = __esm({
-  "src/commands/entity-write.ts"() {
-    "use strict";
-    init_plugin_config();
-    init_index_store4();
-    init_render2();
-  }
-});
-
 // src/entity/parse.ts
 function parseArr2(v) {
   const t2 = (v ?? "").trim();
@@ -17294,13 +17231,85 @@ function parseEntityMarkdown(md) {
     path: "",
     // filled by caller from the file path
     createdAt: parseDate2(fm.createdAt),
-    updatedAt: parseDate2(fm.updatedAt)
+    updatedAt: parseDate2(fm.updatedAt),
+    ...fm.locked?.trim() === "true" ? { locked: true } : {}
   };
 }
 var init_parse2 = __esm({
   "src/entity/parse.ts"() {
     "use strict";
     init_frontmatter();
+  }
+});
+
+// src/commands/entity-write.ts
+var entity_write_exports = {};
+__export(entity_write_exports, {
+  entityWriteCmd: () => entityWriteCmd
+});
+import { existsSync as existsSync17, mkdirSync as mkdirSync10, readFileSync as readFileSync17, realpathSync, writeFileSync as writeFileSync10 } from "node:fs";
+import { dirname as dirname6, join as join20, resolve as resolve6, sep as sep5 } from "node:path";
+function entityPath(e) {
+  const scopeDir = e.project ?? "_global";
+  const slug = e.id.split("/").pop() ?? e.id;
+  return `memory/entities/${scopeDir}/${slug}.md`;
+}
+async function entityWriteCmd(opts) {
+  if (!opts.inputPath || !existsSync17(opts.inputPath)) {
+    throw new Error(`entity-write: --input JSON not found: ${opts.inputPath}`);
+  }
+  const items = JSON.parse(readFileSync17(opts.inputPath, "utf8"));
+  const cfg = readPluginConfig();
+  const idx = loadEntityIndex(cfg.repoPath);
+  let written = 0;
+  const paths = [];
+  const skippedLocked = [];
+  for (const { entry, body } of items) {
+    delete entry.locked;
+    if (entry.project === void 0) entry.project = null;
+    const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
+    const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    if (!isDate(entry.createdAt)) entry.createdAt = today;
+    if (!isDate(entry.updatedAt)) entry.updatedAt = today;
+    for (const k2 of ["aliases", "sourceMemoryIds", "sourceSessions", "sourceFiles", "relatedEntities"]) {
+      if (!Array.isArray(entry[k2])) entry[k2] = [];
+    }
+    normalizeEntityPageForWrite(entry);
+    entry.path = entityPath(entry);
+    const entRoot = resolve6(join20(cfg.repoPath, "memory", "entities"));
+    mkdirSync10(entRoot, { recursive: true });
+    const memRoot = entRoot;
+    const abs = resolve6(join20(cfg.repoPath, entry.path));
+    if (abs !== memRoot && !abs.startsWith(memRoot + sep5)) {
+      throw new Error(`entity-write: refusing to write outside memory/entities/: ${entry.path}`);
+    }
+    mkdirSync10(dirname6(abs), { recursive: true });
+    const realParent = realpathSync(dirname6(abs));
+    const realRoot = realpathSync(entRoot);
+    if (realParent !== realRoot && !realParent.startsWith(realRoot + sep5)) {
+      throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
+    }
+    const lockedOnDisk = existsSync17(abs) && parseEntityMarkdown(readFileSync17(abs, "utf8"))?.locked === true;
+    if (lockedOnDisk || idx.entries[entry.id]?.locked === true) {
+      skippedLocked.push(entry.id);
+      continue;
+    }
+    const resolvedBody = body;
+    writeFileSync10(abs, renderEntityMarkdown(entry, resolvedBody));
+    upsertEntity(idx, entry);
+    written++;
+    paths.push(entry.path);
+  }
+  saveEntityIndex(cfg.repoPath, idx);
+  return { written, paths, skippedLocked };
+}
+var init_entity_write = __esm({
+  "src/commands/entity-write.ts"() {
+    "use strict";
+    init_plugin_config();
+    init_index_store4();
+    init_render2();
+    init_parse2();
   }
 });
 
@@ -18159,6 +18168,22 @@ ${e.summary}`)) {
               refs: [mid]
             });
           }
+        }
+        const stale = /* @__PURE__ */ new Map();
+        for (const mid of e.sourceMemoryIds) {
+          if (typeof mid !== "string") continue;
+          const status = validEntryExists(memoryIdx.entries, mid) ? memoryIdx.entries[mid].status : "missing";
+          if (status === "archived" || status === "superseded" || status === "missing") stale.set(mid, status);
+        }
+        if (stale.size > 0) {
+          issues.push({
+            check: "stale-entity",
+            severity: "warning",
+            layer: "entity",
+            id: e.id,
+            detail: `derived from ${stale.size} source memor${stale.size === 1 ? "y" : "ies"} no longer current (` + [...stale].map(([mid, status]) => `${mid}: ${status}`).join(", ") + `) \u2014 review this page`,
+            refs: [...stale.keys()]
+          });
         }
       }
       if (Array.isArray(e.relatedEntities)) {
@@ -19428,6 +19453,494 @@ var init_memory_reject = __esm({
   }
 });
 
+// src/_shared/digest/manifest.ts
+function extractManifest(messages, messageLineOffsets) {
+  const tools_used = {};
+  const commits = [];
+  const filesSeen = /* @__PURE__ */ new Set();
+  const files_touched = [];
+  const candidate_decisions = [];
+  let user_turns = 0;
+  let assistant_turns = 0;
+  for (let i2 = 0; i2 < messages.length; i2++) {
+    const m = messages[i2];
+    const line3 = messageLineOffsets[i2] ?? 0;
+    if (m.role === "user") user_turns++;
+    else if (m.role === "assistant") assistant_turns++;
+    if (m.role === "user" && m.text && DECISION_RE.test(m.text) && candidate_decisions.length < DECISIONS_CAP) {
+      candidate_decisions.push({ line: line3, preview: previewOf(m.text, 100) });
+    }
+    for (const b2 of m.contentBlocks ?? []) {
+      if (b2.type !== "tool_use") continue;
+      tools_used[b2.name] = (tools_used[b2.name] ?? 0) + 1;
+      const filePaths = FILE_TOOLS.has(b2.name) ? [readFilePath(b2)].filter((path) => path !== null) : b2.name === "apply_patch" ? readPatchPaths(b2) : [];
+      for (const fp of filePaths) {
+        if (!filesSeen.has(fp) && files_touched.length < FILES_CAP) {
+          filesSeen.add(fp);
+          files_touched.push(fp);
+        }
+      }
+      if (SHELL_TOOLS.has(b2.name) && commits.length < COMMITS_CAP) {
+        const cmd = readShellCommand(b2);
+        if (cmd) {
+          const c3 = parseCommit(cmd);
+          if (c3) commits.push({ ...c3, line: line3 });
+          else {
+            const t2 = parseTag(cmd);
+            if (t2) commits.push({ ...t2, line: line3 });
+          }
+        }
+      }
+    }
+  }
+  return {
+    user_turns,
+    assistant_turns,
+    tools_used,
+    commits,
+    files_touched,
+    candidate_decisions
+  };
+}
+function readFilePath(b2) {
+  const input = b2.input;
+  if (!input || typeof input !== "object") return null;
+  return typeof input.file_path === "string" ? input.file_path : null;
+}
+function readShellCommand(b2) {
+  const input = b2.input;
+  if (!input || typeof input !== "object") return null;
+  return commandText(input.command) ?? commandText(input.cmd);
+}
+function commandText(value) {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return null;
+  const parts = value.filter((part) => typeof part === "string");
+  if (parts.length === 0) return null;
+  const executable2 = parts[0].split(/[/\\]/).pop().toLowerCase();
+  if (["sh", "bash", "zsh", "fish", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"].includes(executable2)) {
+    const commandFlag = parts.findIndex(
+      (part, index) => index > 0 && (/^-[a-z]*c[a-z]*$/i.test(part) || /^--?command$/i.test(part) || /^\/c$/i.test(part))
+    );
+    if (commandFlag >= 0 && parts[commandFlag + 1]) return parts[commandFlag + 1];
+  }
+  return parts.map(formatArg).join(" ");
+}
+function formatArg(value) {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
+  return JSON.stringify(value);
+}
+function readPatchPaths(b2) {
+  const input = b2.input;
+  if (!input || typeof input !== "object" || typeof input.patch !== "string") return [];
+  return [...input.patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File:|Move to:) (.+)$/gm)].map((match) => match[1].trim()).filter(Boolean);
+}
+function parseCommit(cmd) {
+  const h2 = cmd.match(GIT_COMMIT_HEREDOC_RE);
+  if (h2) {
+    const body = (h2[2] ?? "").trim();
+    const firstLine = body.split("\n", 1)[0].trim();
+    return firstLine ? { sha: "", msg: firstLine } : null;
+  }
+  const m = cmd.match(GIT_COMMIT_RE);
+  if (!m) return null;
+  const msg = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+  return msg ? { sha: "", msg } : null;
+}
+function parseTag(cmd) {
+  const m = cmd.match(GIT_TAG_RE);
+  if (!m) return null;
+  const tag = m[1];
+  const msg = (m[2] ?? m[3] ?? "").trim();
+  return { sha: tag, msg: msg || `tag ${tag}` };
+}
+function previewOf(text2, max) {
+  const collapsed = text2.replace(/\s+/g, " ").trim();
+  return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
+}
+var FILES_CAP, COMMITS_CAP, DECISIONS_CAP, DECISION_RE, GIT_COMMIT_RE, GIT_COMMIT_HEREDOC_RE, GIT_TAG_RE, FILE_TOOLS, SHELL_TOOLS;
+var init_manifest = __esm({
+  "src/_shared/digest/manifest.ts"() {
+    "use strict";
+    FILES_CAP = 200;
+    COMMITS_CAP = 100;
+    DECISIONS_CAP = 20;
+    DECISION_RE = /(我决定|我们决定|最后采用|最后用|let'?s go with|decided to|going with|ok merged|merged it|ship it as)/i;
+    GIT_COMMIT_RE = /\bgit\s+commit\b[^\n]*?-m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+))/;
+    GIT_COMMIT_HEREDOC_RE = /\bgit\s+commit\b[^\n]*?-m\s+"\$\(cat\s+<<\s*'?(\w+)'?[\r\n]+([\s\S]*?)[\r\n]+\1\s*\)"/;
+    GIT_TAG_RE = /\bgit\s+tag\b(?:[^\n]*?-(?:a|s)\s+)?\s*(v[\w.\-+]+)(?:[^\n]*?-m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?/;
+    FILE_TOOLS = /* @__PURE__ */ new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
+    SHELL_TOOLS = /* @__PURE__ */ new Set(["Bash", "exec", "exec_command", "local_shell"]);
+  }
+});
+
+// src/_shared/digest/toc.ts
+function buildTocEntries(messages, messageLineOffsets) {
+  const out = [];
+  for (let i2 = 0; i2 < messages.length; i2++) {
+    const m = messages[i2];
+    const markers = computeMarkers(m);
+    if (!markers) continue;
+    out.push({
+      turn: i2 + 1,
+      timestamp: m.timestamp ?? "",
+      markers,
+      preview: computePreview(m),
+      line: messageLineOffsets[i2] ?? 0
+    });
+  }
+  return out;
+}
+function computeMarkers(m) {
+  const marks = [];
+  if (m.role === "user" && m.text && m.text.length >= USER_TEXT_MIN) {
+    marks.push("\u{1F9D1}");
+  }
+  if (m.role === "assistant") {
+    let hasEdit = false;
+    let hasCommit = false;
+    for (const b2 of m.contentBlocks ?? []) {
+      if (b2.type !== "tool_use") continue;
+      if (EDIT_TOOLS.has(b2.name)) hasEdit = true;
+      if (SHELL_TOOLS2.has(b2.name)) {
+        const cmd = readCommand(b2);
+        if (cmd && GIT_NOTEWORTHY_RE.test(cmd)) hasCommit = true;
+      }
+    }
+    if (hasCommit) marks.push("\u{1F4BE}");
+    if (hasEdit) marks.push("\u270F\uFE0F");
+    if (m.text && m.text.length >= ASSISTANT_TEXT_MIN && !hasEdit && !hasCommit) {
+      marks.push("\u{1F916}");
+    }
+  }
+  return marks.join("");
+}
+function computePreview(m) {
+  if (m.text) return previewOf2(m.text, 100);
+  const actions = [];
+  for (const b2 of m.contentBlocks ?? []) {
+    if (b2.type !== "tool_use") continue;
+    if (EDIT_TOOLS.has(b2.name)) {
+      const fp = readEditPath(b2);
+      if (fp) actions.push(`${b2.name} ${fp}`);
+      else actions.push(b2.name);
+    } else if (SHELL_TOOLS2.has(b2.name)) {
+      const cmd = readCommand(b2);
+      if (cmd) {
+        const firstLine = cmd.split("\n", 1)[0].trim();
+        actions.push(firstLine);
+      }
+    }
+    if (actions.length >= 2) break;
+  }
+  return previewOf2(actions.join(" \xB7 "), 100);
+}
+function readCommand(b2) {
+  const input = b2.input;
+  if (!input || typeof input !== "object") return null;
+  return commandText2(input.command) ?? commandText2(input.cmd);
+}
+function commandText2(value) {
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value)) return null;
+  const parts = value.filter((part) => typeof part === "string");
+  if (parts.length === 0) return null;
+  const executable2 = parts[0].split(/[/\\]/).pop().toLowerCase();
+  if (["sh", "bash", "zsh", "fish", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"].includes(executable2)) {
+    const commandFlag = parts.findIndex(
+      (part, index) => index > 0 && (/^-[a-z]*c[a-z]*$/i.test(part) || /^--?command$/i.test(part) || /^\/c$/i.test(part))
+    );
+    if (commandFlag >= 0 && parts[commandFlag + 1]) return parts[commandFlag + 1];
+  }
+  return parts.map(formatArg2).join(" ");
+}
+function formatArg2(value) {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
+  return JSON.stringify(value);
+}
+function readEditPath(b2) {
+  const input = b2.input;
+  if (!input || typeof input !== "object") return null;
+  if (typeof input.file_path === "string") return input.file_path;
+  if (typeof input.patch !== "string") return null;
+  return input.patch.match(/^\*\*\* (?:(?:Add|Update|Delete) File:|Move to:) (.+)$/m)?.[1]?.trim() ?? null;
+}
+function previewOf2(text2, max) {
+  const collapsed = text2.replace(/\s+/g, " ").trim();
+  return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
+}
+function renderTocMarkdown(entries) {
+  if (entries.length === 0) return "";
+  const header = `# Table of Contents
+
+Importance-based \u2014 real user turns (\u2265${USER_TEXT_MIN} chars), file edits, commits, and substantive assistant replies. Tool-result-only turns omitted.
+
+| # | Time | Marker | Preview | Line |
+|---|------|--------|---------|------|`;
+  const rows = entries.map((e) => {
+    const time = e.timestamp ? e.timestamp.slice(5, 16).replace("T", " ") : "\u2014";
+    const preview = escapeTableCell(e.preview);
+    return `| ${e.turn} | ${time} | ${e.markers} | ${preview} | \u2192L${e.line} |`;
+  });
+  return [header, ...rows].join("\n");
+}
+function escapeTableCell(s) {
+  return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+}
+var USER_TEXT_MIN, ASSISTANT_TEXT_MIN, GIT_NOTEWORTHY_RE, EDIT_TOOLS, SHELL_TOOLS2;
+var init_toc = __esm({
+  "src/_shared/digest/toc.ts"() {
+    "use strict";
+    USER_TEXT_MIN = 50;
+    ASSISTANT_TEXT_MIN = 200;
+    GIT_NOTEWORTHY_RE = /\bgit\s+(commit|tag)\b/;
+    EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
+    SHELL_TOOLS2 = /* @__PURE__ */ new Set(["Bash", "exec", "exec_command", "local_shell"]);
+  }
+});
+
+// src/spool/writer.ts
+import { lstatSync as lstatSync4, mkdirSync as mkdirSync13, readdirSync as readdirSync7, realpathSync as realpathSync4, writeFileSync as writeFileSync15 } from "node:fs";
+import { basename as basename2, join as join29 } from "node:path";
+function memariumMarker(kind, edge) {
+  return `<!-- memarium:${kind}:${edge} -->`;
+}
+function collapseMemariumFrames(text2) {
+  return text2.replace(MEMARIUM_FRAME, (_span, kind) => `[memarium ${kind} omitted]`);
+}
+function writeSession(repoRoot, s, opts = {}) {
+  const date = s.startedAt.slice(0, 10);
+  const dirRel = ["raw_sessions", s.tool, s.project, date].join("/");
+  const absDir = join29(repoRoot, "raw_sessions", s.tool, s.project, date);
+  mkdirSync13(absDir, { recursive: true });
+  const storageId = s.tool === "codex" ? safeStorageId(s.sessionId) : s.shortId;
+  const base2 = `${s.nameSlug}__${storageId}`;
+  const fileName = `${base2}.md`;
+  const mdRel = `${dirRel}/${fileName}`;
+  const includeReasoning = opts.includeReasoning ?? true;
+  const fullToolResults = opts.fullToolResults ?? process.env.MEMARIUM_FULL_TOOL_RESULTS === "1";
+  writeFileSync15(
+    join29(absDir, fileName),
+    renderMarkdown(s, { includeReasoning, fullToolResults })
+  );
+  const storedParts = [];
+  let parent = repoRoot;
+  for (const part of mdRel.split("/")) {
+    const abs = join29(parent, part);
+    storedParts.push(storedEntryName(parent, part));
+    parent = abs;
+  }
+  return { md: storedParts.join("/") };
+}
+function storedEntryName(parent, requested) {
+  const abs = join29(parent, requested);
+  const identity = lstatSync4(abs, { bigint: true });
+  if (!identity.isSymbolicLink()) return basename2(realpathSync4.native(abs));
+  const names = readdirSync7(parent);
+  if (names.includes(requested)) return requested;
+  const aliases = names.filter((name) => {
+    try {
+      const candidate = lstatSync4(join29(parent, name), { bigint: true });
+      return candidate.dev === identity.dev && candidate.ino === identity.ino;
+    } catch {
+      return false;
+    }
+  });
+  const sameCaseFold = aliases.filter((name) => name.toLowerCase() === requested.toLowerCase());
+  if (sameCaseFold.length === 1) return sameCaseFold[0];
+  if (aliases.length === 1) return aliases[0];
+  throw new Error(`Cannot determine symlink entry spelling: ${abs}`);
+}
+function safeStorageId(sessionId) {
+  return sessionId.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+function renderMarkdown(s, ctx) {
+  const renderedPerMessage = [];
+  for (const m of s.messages) {
+    const md = renderMessageBlock(m, ctx);
+    if (!md) continue;
+    renderedPerMessage.push({ md, src: m });
+  }
+  const bodyParts = [];
+  const messageLineOffsetsRelative = [];
+  let currentLine = 1;
+  for (let i2 = 0; i2 < renderedPerMessage.length; i2++) {
+    messageLineOffsetsRelative.push(currentLine);
+    const md = renderedPerMessage[i2].md;
+    bodyParts.push(md);
+    if (i2 < renderedPerMessage.length - 1) {
+      currentLine += md.split("\n").length + 1;
+    }
+  }
+  const body = bodyParts.join("\n\n");
+  const renderedMessages = renderedPerMessage.map((r2) => r2.src);
+  const manifestRel = extractManifest(renderedMessages, messageLineOffsetsRelative);
+  const tocRel = buildTocEntries(renderedMessages, messageLineOffsetsRelative);
+  const tocMdRel = renderTocMarkdown(tocRel);
+  const frontmatterRel = renderFrontmatter(s, manifestRel);
+  const tocSection = tocMdRel ? `
+
+${tocMdRel}` : "";
+  const prefixRel = frontmatterRel + tocSection + "\n\n";
+  const prefixLineCount = prefixRel.split("\n").length - 1;
+  const manifest = patchManifestLines(manifestRel, prefixLineCount);
+  const toc = tocRel.map((e) => ({ ...e, line: e.line + prefixLineCount }));
+  const frontmatter = renderFrontmatter(s, manifest);
+  const tocMd = renderTocMarkdown(toc);
+  return [frontmatter, tocMd, body].filter(Boolean).join("\n\n");
+}
+function patchManifestLines(m, offset) {
+  return {
+    ...m,
+    commits: m.commits.map((c3) => ({ ...c3, line: c3.line + offset })),
+    candidate_decisions: m.candidate_decisions.map((d) => ({ ...d, line: d.line + offset }))
+  };
+}
+function renderFrontmatter(s, m) {
+  const lines = [
+    "---",
+    `sessionId: ${s.sessionId}`,
+    `tool: ${s.tool}`,
+    `project: ${s.project}`,
+    `projectRaw: ${s.projectRaw}`,
+    `startedAt: ${s.startedAt}`,
+    `endedAt: ${s.endedAt}`,
+    `displayName: ${yamlSafeString(s.displayName)}`,
+    `manifest_version: 1`,
+    `user_turns: ${m.user_turns}`,
+    `assistant_turns: ${m.assistant_turns}`,
+    ...renderToolsUsed(m.tools_used),
+    ...renderCommits(m.commits),
+    ...renderFilesTouched(m.files_touched),
+    ...renderCandidateDecisions(m.candidate_decisions),
+    "---"
+  ];
+  return lines.join("\n");
+}
+function renderToolsUsed(t2) {
+  const entries = Object.entries(t2).sort((a, b2) => b2[1] - a[1]);
+  if (entries.length === 0) return ["tools_used: {}"];
+  return ["tools_used:", ...entries.map(([k2, v]) => `  ${yamlSafeKey(k2)}: ${v}`)];
+}
+function renderCommits(commits) {
+  if (commits.length === 0) return ["commits: []"];
+  return [
+    "commits:",
+    ...commits.map((c3) => `  - { sha: ${yamlSafeString(c3.sha)}, msg: ${yamlSafeString(c3.msg)}, line: ${c3.line} }`)
+  ];
+}
+function renderFilesTouched(files) {
+  if (files.length === 0) return ["files_touched: []"];
+  return [
+    "files_touched:",
+    ...files.map((f) => `  - ${yamlSafeString(f)}`)
+  ];
+}
+function renderCandidateDecisions(decisions) {
+  if (decisions.length === 0) return ["candidate_decisions: []"];
+  return [
+    "candidate_decisions:",
+    ...decisions.map((d) => `  - { line: ${d.line}, preview: ${yamlSafeString(d.preview)} }`)
+  ];
+}
+function yamlSafeString(s) {
+  if (/^[A-Za-z0-9_一-鿿　-〿 -]+$/.test(s) && s === s.trim()) return s;
+  const escaped = s.replace(/'/g, "''");
+  return `'${escaped}'`;
+}
+function yamlSafeKey(s) {
+  if (/^[A-Za-z0-9_-]+$/.test(s)) return s;
+  return `'${s.replace(/'/g, "''")}'`;
+}
+function renderMessageBlock(m, ctx) {
+  const heading = m.role === "user" ? "## User" : m.role === "assistant" ? "## Assistant" : `## ${m.role}`;
+  const ts = m.timestamp ? ` _(${m.timestamp})_` : "";
+  const rendered = renderMessageContent(m.contentBlocks, m.text, m.reasoning, ctx);
+  if (!rendered.trim()) return "";
+  return `${heading}${ts}
+
+${rendered}`;
+}
+function renderMessageContent(blocks, fallbackText, fallbackReasoning, ctx) {
+  if (blocks && blocks.length > 0) {
+    const out2 = [];
+    for (const b2 of blocks) {
+      if (b2.type === "thinking") {
+        if (!ctx.includeReasoning) continue;
+        out2.push(renderThinking(b2.thinking));
+      } else if (b2.type === "text") {
+        if (b2.text.trim()) out2.push(collapseMemariumFrames(b2.text));
+      } else if (b2.type === "tool_use") {
+        out2.push(renderToolUse(b2, ctx));
+      } else if (b2.type === "tool_result") {
+        out2.push(renderToolResult(b2, ctx));
+      }
+    }
+    return out2.join("\n\n");
+  }
+  const out = [];
+  if (ctx.includeReasoning && fallbackReasoning) {
+    out.push(renderThinking(fallbackReasoning));
+  }
+  if (fallbackText) out.push(collapseMemariumFrames(fallbackText));
+  return out.join("\n\n");
+}
+function renderThinking(text2) {
+  const quoted = text2.split("\n").map((l) => `> ${l}`).join("\n");
+  return `> \u{1F4AD} _thinking_
+${quoted}`;
+}
+function renderToolUse(b2, ctx) {
+  const inputStr = JSON.stringify(b2.input, null, 2);
+  const truncated = ctx.fullToolResults ? inputStr : maybeTruncate(inputStr, "input");
+  return `### \u{1F527} tool_use: ${b2.name}
+
+\`\`\`json
+${truncated}
+\`\`\``;
+}
+function renderToolResult(b2, ctx) {
+  const content = collapseMemariumFrames(b2.content);
+  const truncated = ctx.fullToolResults ? content : maybeTruncate(content, "output");
+  return `### \u2705 tool_result
+
+\`\`\`
+${truncated}
+\`\`\``;
+}
+function maybeTruncate(s, kind) {
+  if (Buffer.byteLength(s, "utf8") <= TRUNCATE_THRESHOLD_BYTES) return s;
+  const lines = s.split("\n");
+  if (lines.length <= 50) {
+    const head2 = s.slice(0, 4e3);
+    const tail2 = s.slice(-1e3);
+    return `${head2}
+
+[... truncated: ${(Buffer.byteLength(s, "utf8") / 1024).toFixed(1)} KB total, showing first 4000 + last 1000 chars ...]
+
+${tail2}`;
+  }
+  const head = lines.slice(0, 30).join("\n");
+  const tail = lines.slice(-10).join("\n");
+  const omitted = lines.length - 40;
+  const sizeKb = (Buffer.byteLength(s, "utf8") / 1024).toFixed(1);
+  return `${head}
+
+[... truncated: ${sizeKb} KB ${kind}, omitting ${omitted} middle lines ...]
+
+${tail}`;
+}
+var TRUNCATE_THRESHOLD_BYTES, MEMARIUM_FRAME;
+var init_writer = __esm({
+  "src/spool/writer.ts"() {
+    "use strict";
+    init_manifest();
+    init_toc();
+    TRUNCATE_THRESHOLD_BYTES = 20 * 1024;
+    MEMARIUM_FRAME = /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):start -->(?:",?)?[ \t]*$[\s\S]*?^(?:[ \t]*"\w+": ")?<!-- memarium:\1:end -->(?:",?)?[ \t]*$/gm;
+  }
+});
+
 // src/commands/recall.ts
 var recall_exports = {};
 __export(recall_exports, {
@@ -19486,8 +19999,10 @@ function buildRecallPayload(opts = {}) {
 }
 async function recallCmd(opts) {
   const payload = buildRecallPayload(opts);
-  process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
-  for (const line3 of renderColdHints(payload.coldStorage)) console.error(line3);
+  const start = memariumMarker("recall", "start"), end = memariumMarker("recall", "end");
+  process.stdout.write(JSON.stringify({ memarium: start, ...payload, memariumEnd: end }, null, 2) + "\n");
+  const hints = renderColdHints(payload.coldStorage);
+  if (hints.length > 0) for (const line3 of [start, ...hints, end]) console.error(line3);
   if (payload.query !== "") {
     try {
       const bumpIds = usedIds(
@@ -19512,6 +20027,7 @@ var init_recall = __esm({
     init_score();
     init_usage_store();
     init_primer();
+    init_writer();
     init_cold_pass();
     DEFAULT_LIMIT = 25;
     BUMP_TOP_N2 = 5;
@@ -19519,10 +20035,10 @@ var init_recall = __esm({
 });
 
 // src/spool/plugin-state.ts
-import { existsSync as existsSync26, mkdirSync as mkdirSync13, readFileSync as readFileSync26, writeFileSync as writeFileSync15 } from "node:fs";
-import { dirname as dirname8, join as join29 } from "node:path";
+import { existsSync as existsSync26, mkdirSync as mkdirSync14, readFileSync as readFileSync26, writeFileSync as writeFileSync16 } from "node:fs";
+import { dirname as dirname8, join as join30 } from "node:path";
 function statePath() {
-  return join29(memariumHome(), ".plugin-state.json");
+  return join30(memariumHome(), ".plugin-state.json");
 }
 function loadState() {
   const p2 = statePath();
@@ -19535,8 +20051,8 @@ function loadState() {
 }
 function saveState(state) {
   const p2 = statePath();
-  mkdirSync13(dirname8(p2), { recursive: true });
-  writeFileSync15(p2, JSON.stringify(state, null, 2) + "\n");
+  mkdirSync14(dirname8(p2), { recursive: true });
+  writeFileSync16(p2, JSON.stringify(state, null, 2) + "\n");
 }
 var init_plugin_state = __esm({
   "src/spool/plugin-state.ts"() {
@@ -19581,13 +20097,13 @@ var init_first_run = __esm({
 });
 
 // src/spool/ensure-dir.ts
-import { mkdirSync as mkdirSync14, existsSync as existsSync27 } from "node:fs";
-import { join as join30 } from "node:path";
+import { mkdirSync as mkdirSync15, existsSync as existsSync27 } from "node:fs";
+import { join as join31 } from "node:path";
 function ensureSpoolDir() {
-  const spoolRoot = join30(memariumHome(), "session-repo");
+  const spoolRoot = join31(memariumHome(), "session-repo");
   const created = !existsSync27(spoolRoot);
-  const rawSessionsDir = join30(spoolRoot, "raw_sessions");
-  mkdirSync14(rawSessionsDir, { recursive: true });
+  const rawSessionsDir = join31(spoolRoot, "raw_sessions");
+  mkdirSync15(rawSessionsDir, { recursive: true });
   return { spoolRoot, rawSessionsDir, created };
 }
 var init_ensure_dir = __esm({
@@ -19598,17 +20114,17 @@ var init_ensure_dir = __esm({
 });
 
 // src/_shared/content-project-inference.ts
-import { readdirSync as readdirSync7 } from "node:fs";
+import { readdirSync as readdirSync8 } from "node:fs";
 import { homedir as homedir4 } from "node:os";
-import { join as join31 } from "node:path";
+import { join as join32 } from "node:path";
 function decodeProjectDirName(name) {
   if (!name.startsWith("-")) return name;
   return "/" + name.slice(1).replace(/-/g, "/");
 }
-function listKnownProjectRoots(projectsDir = join31(homedir4(), ".claude", "projects")) {
+function listKnownProjectRoots(projectsDir = join32(homedir4(), ".claude", "projects")) {
   let entries;
   try {
-    entries = readdirSync7(projectsDir);
+    entries = readdirSync8(projectsDir);
   } catch {
     return [];
   }
@@ -19705,9 +20221,9 @@ var init_content_project_inference = __esm({
 
 // src/_shared/sources/claude-code.ts
 import { createHash as createHash5 } from "node:crypto";
-import { readdirSync as readdirSync8, readFileSync as readFileSync27, statSync as statSync5, existsSync as existsSync28 } from "node:fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync27, statSync as statSync5, existsSync as existsSync28 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { join as join32, basename as basename2 } from "node:path";
+import { join as join33, basename as basename3 } from "node:path";
 function getRoots() {
   if (cachedRoots === null) cachedRoots = listKnownProjectRoots();
   return cachedRoots;
@@ -19759,7 +20275,7 @@ function parseClaudeJsonl(sourcePath, content) {
   }
   const firstUser = messages.find((m) => m.role === "user")?.text ?? "";
   const { slug, display } = deriveSlug(firstUser);
-  const fallbackId = basename2(sourcePath, ".jsonl");
+  const fallbackId = basename3(sourcePath, ".jsonl");
   const finalId = sessionId || fallbackId;
   const shortId = finalId.slice(0, 8);
   const cwdProject = cachedProjectSlug(cwd);
@@ -19854,7 +20370,7 @@ var init_claude_code = __esm({
     init_content_project_inference();
     cachedRoots = null;
     ClaudeCodeAdapter = class {
-      constructor(root = join32(homedir5(), ".claude", "projects")) {
+      constructor(root = join33(homedir5(), ".claude", "projects")) {
         this.root = root;
       }
       name = "claude";
@@ -19865,12 +20381,12 @@ var init_claude_code = __esm({
           const dir = stack.pop();
           let entries;
           try {
-            entries = readdirSync8(dir, { withFileTypes: true });
+            entries = readdirSync9(dir, { withFileTypes: true });
           } catch {
             continue;
           }
           for (const e of entries) {
-            const p2 = join32(dir, e.name);
+            const p2 = join33(dir, e.name);
             if (e.isDirectory()) {
               if (dir === this.root && isMemariumOrTmpProjectDir(e.name)) continue;
               if (e.name === "subagents") continue;
@@ -19895,15 +20411,15 @@ var init_claude_code = __esm({
 
 // src/_shared/sources/vscode-copilot.ts
 import { createHash as createHash6 } from "node:crypto";
-import { readdirSync as readdirSync9, readFileSync as readFileSync28, statSync as statSync6, existsSync as existsSync29 } from "node:fs";
+import { readdirSync as readdirSync10, readFileSync as readFileSync28, statSync as statSync6, existsSync as existsSync29 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
-import { join as join33, basename as basename3 } from "node:path";
+import { join as join34, basename as basename4 } from "node:path";
 function defaultStorageRoot() {
   if (process.platform === "darwin")
-    return join33(homedir6(), "Library", "Application Support", "Code", "User", "workspaceStorage");
+    return join34(homedir6(), "Library", "Application Support", "Code", "User", "workspaceStorage");
   if (process.platform === "win32")
-    return join33(homedir6(), "AppData", "Roaming", "Code", "User", "workspaceStorage");
-  return join33(homedir6(), ".config", "Code", "User", "workspaceStorage");
+    return join34(homedir6(), "AppData", "Roaming", "Code", "User", "workspaceStorage");
+  return join34(homedir6(), ".config", "Code", "User", "workspaceStorage");
 }
 function readWorkspacePath(workspaceJsonPath) {
   if (!existsSync29(workspaceJsonPath)) return "";
@@ -19918,14 +20434,14 @@ function readWorkspacePath(workspaceJsonPath) {
 }
 function parseCopilotJson(sourcePath, content, workspacePath) {
   const obj = JSON.parse(content);
-  const fileBase = basename3(sourcePath, ".json");
+  const fileBase = basename4(sourcePath, ".json");
   const sessionId = fileBase;
   const requests = Array.isArray(obj.requests) ? obj.requests : [];
   const customTitle = typeof obj.customTitle === "string" ? obj.customTitle.trim() : "";
   return buildSessionFromRequests(sourcePath, sessionId, requests, workspacePath, customTitle);
 }
 function parseCopilotChatSessionsJsonl(sourcePath, content, workspacePath) {
-  const fileBase = basename3(sourcePath, ".jsonl");
+  const fileBase = basename4(sourcePath, ".jsonl");
   let sessionId = fileBase;
   let customTitle = "";
   const turns = [];
@@ -20058,7 +20574,7 @@ function extractCopilotResponseParts(parts) {
   };
 }
 function parseCopilotTranscript(sourcePath, content, workspacePath) {
-  const fileBase = basename3(sourcePath, ".jsonl");
+  const fileBase = basename4(sourcePath, ".jsonl");
   let sessionId = fileBase;
   const messages = [];
   let startedAt = "";
@@ -20140,20 +20656,20 @@ var init_vscode_copilot = __esm({
         if (!existsSync29(this.root)) return;
         let workspaces;
         try {
-          workspaces = readdirSync9(this.root, { withFileTypes: true });
+          workspaces = readdirSync10(this.root, { withFileTypes: true });
         } catch {
           return;
         }
         for (const w of workspaces) {
           if (!w.isDirectory()) continue;
-          const wsDir = join33(this.root, w.name);
-          const wsPath = readWorkspacePath(join33(wsDir, "workspace.json"));
-          const chatDir = join33(wsDir, "chatSessions");
+          const wsDir = join34(this.root, w.name);
+          const wsPath = readWorkspacePath(join34(wsDir, "workspace.json"));
+          const chatDir = join34(wsDir, "chatSessions");
           const chatSessionIds = /* @__PURE__ */ new Set();
           if (existsSync29(chatDir)) {
             let files = [];
             try {
-              files = readdirSync9(chatDir, { withFileTypes: true });
+              files = readdirSync10(chatDir, { withFileTypes: true });
             } catch {
               files = [];
             }
@@ -20162,10 +20678,10 @@ var init_vscode_copilot = __esm({
               const isJson = f.name.endsWith(".json");
               const isJsonl = f.name.endsWith(".jsonl");
               if (!isJson && !isJsonl) continue;
-              const p2 = join33(chatDir, f.name);
+              const p2 = join34(chatDir, f.name);
               const st = statSync6(p2);
               if (st.size === 0) continue;
-              chatSessionIds.add(basename3(f.name, isJsonl ? ".jsonl" : ".json"));
+              chatSessionIds.add(basename4(f.name, isJsonl ? ".jsonl" : ".json"));
               const buf = readFileSync28(p2);
               const sha = createHash6("sha256").update(buf).update(`\0${COPILOT_CHAT_FINGERPRINT_VERSION}`).digest("hex");
               yield {
@@ -20176,19 +20692,19 @@ var init_vscode_copilot = __esm({
               };
             }
           }
-          const transcriptsDir = join33(wsDir, "GitHub.copilot-chat", "transcripts");
+          const transcriptsDir = join34(wsDir, "GitHub.copilot-chat", "transcripts");
           if (existsSync29(transcriptsDir)) {
             let tfiles = [];
             try {
-              tfiles = readdirSync9(transcriptsDir, { withFileTypes: true });
+              tfiles = readdirSync10(transcriptsDir, { withFileTypes: true });
             } catch {
               tfiles = [];
             }
             for (const f of tfiles) {
               if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
-              const id = basename3(f.name, ".jsonl");
+              const id = basename4(f.name, ".jsonl");
               if (chatSessionIds.has(id)) continue;
-              const p2 = join33(transcriptsDir, f.name);
+              const p2 = join34(transcriptsDir, f.name);
               const st = statSync6(p2);
               if (st.size === 0) continue;
               const buf = readFileSync28(p2);
@@ -20209,21 +20725,21 @@ var init_vscode_copilot = __esm({
 
 // src/_shared/sources/codex.ts
 import { createHash as createHash7 } from "node:crypto";
-import { existsSync as existsSync30, readFileSync as readFileSync29, readdirSync as readdirSync10, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync30, readFileSync as readFileSync29, readdirSync as readdirSync11, statSync as statSync7 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
-import { basename as basename4, join as join34, relative as relative5 } from "node:path";
+import { basename as basename5, join as join35, relative as relative5 } from "node:path";
 function collectRolloutPaths(root) {
   if (!existsSync30(root)) return [];
   const paths = [];
   const visit = (dir) => {
     let entries;
     try {
-      entries = readdirSync10(dir, { withFileTypes: true }).sort((a, b2) => a.name.localeCompare(b2.name));
+      entries = readdirSync11(dir, { withFileTypes: true }).sort((a, b2) => a.name.localeCompare(b2.name));
     } catch {
       return;
     }
     for (const entry of entries) {
-      const path = join34(dir, entry.name);
+      const path = join35(dir, entry.name);
       if (entry.isDirectory()) visit(path);
       else if (entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) paths.push(path);
     }
@@ -20851,7 +21367,7 @@ function shortCodexId(id) {
   return compact.slice(-8) || "untitled";
 }
 function rolloutIdFromPath(path) {
-  const file = basename4(path, ".jsonl");
+  const file = basename5(path, ".jsonl");
   const uuid = file.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i)?.[1];
   return uuid ?? file.replace(/^rollout-/, "");
 }
@@ -20950,17 +21466,17 @@ var init_codex = __esm({
       "tool_search_output"
     ]);
     CodexAdapter = class {
-      constructor(root = join34(homedir7(), ".codex")) {
+      constructor(root = join35(homedir7(), ".codex")) {
         this.root = root;
       }
       name = "codex";
       async *discover() {
         if (!existsSync30(this.root)) return;
-        const titleMap = readTitleMap(join34(this.root, "session_index.jsonl"));
+        const titleMap = readTitleMap(join35(this.root, "session_index.jsonl"));
         const candidates = [];
         for (const [dir, active] of [
-          [join34(this.root, "sessions"), true],
-          [join34(this.root, "archived_sessions"), false]
+          [join35(this.root, "sessions"), true],
+          [join35(this.root, "archived_sessions"), false]
         ]) {
           for (const sourcePath of collectRolloutPaths(dir)) {
             try {
@@ -21007,486 +21523,6 @@ var init_codex = __esm({
         }
       }
     };
-  }
-});
-
-// src/_shared/digest/manifest.ts
-function extractManifest(messages, messageLineOffsets) {
-  const tools_used = {};
-  const commits = [];
-  const filesSeen = /* @__PURE__ */ new Set();
-  const files_touched = [];
-  const candidate_decisions = [];
-  let user_turns = 0;
-  let assistant_turns = 0;
-  for (let i2 = 0; i2 < messages.length; i2++) {
-    const m = messages[i2];
-    const line3 = messageLineOffsets[i2] ?? 0;
-    if (m.role === "user") user_turns++;
-    else if (m.role === "assistant") assistant_turns++;
-    if (m.role === "user" && m.text && DECISION_RE.test(m.text) && candidate_decisions.length < DECISIONS_CAP) {
-      candidate_decisions.push({ line: line3, preview: previewOf(m.text, 100) });
-    }
-    for (const b2 of m.contentBlocks ?? []) {
-      if (b2.type !== "tool_use") continue;
-      tools_used[b2.name] = (tools_used[b2.name] ?? 0) + 1;
-      const filePaths = FILE_TOOLS.has(b2.name) ? [readFilePath(b2)].filter((path) => path !== null) : b2.name === "apply_patch" ? readPatchPaths(b2) : [];
-      for (const fp of filePaths) {
-        if (!filesSeen.has(fp) && files_touched.length < FILES_CAP) {
-          filesSeen.add(fp);
-          files_touched.push(fp);
-        }
-      }
-      if (SHELL_TOOLS.has(b2.name) && commits.length < COMMITS_CAP) {
-        const cmd = readShellCommand(b2);
-        if (cmd) {
-          const c3 = parseCommit(cmd);
-          if (c3) commits.push({ ...c3, line: line3 });
-          else {
-            const t2 = parseTag(cmd);
-            if (t2) commits.push({ ...t2, line: line3 });
-          }
-        }
-      }
-    }
-  }
-  return {
-    user_turns,
-    assistant_turns,
-    tools_used,
-    commits,
-    files_touched,
-    candidate_decisions
-  };
-}
-function readFilePath(b2) {
-  const input = b2.input;
-  if (!input || typeof input !== "object") return null;
-  return typeof input.file_path === "string" ? input.file_path : null;
-}
-function readShellCommand(b2) {
-  const input = b2.input;
-  if (!input || typeof input !== "object") return null;
-  return commandText(input.command) ?? commandText(input.cmd);
-}
-function commandText(value) {
-  if (typeof value === "string") return value;
-  if (!Array.isArray(value)) return null;
-  const parts = value.filter((part) => typeof part === "string");
-  if (parts.length === 0) return null;
-  const executable2 = parts[0].split(/[/\\]/).pop().toLowerCase();
-  if (["sh", "bash", "zsh", "fish", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"].includes(executable2)) {
-    const commandFlag = parts.findIndex(
-      (part, index) => index > 0 && (/^-[a-z]*c[a-z]*$/i.test(part) || /^--?command$/i.test(part) || /^\/c$/i.test(part))
-    );
-    if (commandFlag >= 0 && parts[commandFlag + 1]) return parts[commandFlag + 1];
-  }
-  return parts.map(formatArg).join(" ");
-}
-function formatArg(value) {
-  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
-  return JSON.stringify(value);
-}
-function readPatchPaths(b2) {
-  const input = b2.input;
-  if (!input || typeof input !== "object" || typeof input.patch !== "string") return [];
-  return [...input.patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File:|Move to:) (.+)$/gm)].map((match) => match[1].trim()).filter(Boolean);
-}
-function parseCommit(cmd) {
-  const h2 = cmd.match(GIT_COMMIT_HEREDOC_RE);
-  if (h2) {
-    const body = (h2[2] ?? "").trim();
-    const firstLine = body.split("\n", 1)[0].trim();
-    return firstLine ? { sha: "", msg: firstLine } : null;
-  }
-  const m = cmd.match(GIT_COMMIT_RE);
-  if (!m) return null;
-  const msg = (m[1] ?? m[2] ?? m[3] ?? "").trim();
-  return msg ? { sha: "", msg } : null;
-}
-function parseTag(cmd) {
-  const m = cmd.match(GIT_TAG_RE);
-  if (!m) return null;
-  const tag = m[1];
-  const msg = (m[2] ?? m[3] ?? "").trim();
-  return { sha: tag, msg: msg || `tag ${tag}` };
-}
-function previewOf(text2, max) {
-  const collapsed = text2.replace(/\s+/g, " ").trim();
-  return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
-}
-var FILES_CAP, COMMITS_CAP, DECISIONS_CAP, DECISION_RE, GIT_COMMIT_RE, GIT_COMMIT_HEREDOC_RE, GIT_TAG_RE, FILE_TOOLS, SHELL_TOOLS;
-var init_manifest = __esm({
-  "src/_shared/digest/manifest.ts"() {
-    "use strict";
-    FILES_CAP = 200;
-    COMMITS_CAP = 100;
-    DECISIONS_CAP = 20;
-    DECISION_RE = /(我决定|我们决定|最后采用|最后用|let'?s go with|decided to|going with|ok merged|merged it|ship it as)/i;
-    GIT_COMMIT_RE = /\bgit\s+commit\b[^\n]*?-m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(\S+))/;
-    GIT_COMMIT_HEREDOC_RE = /\bgit\s+commit\b[^\n]*?-m\s+"\$\(cat\s+<<\s*'?(\w+)'?[\r\n]+([\s\S]*?)[\r\n]+\1\s*\)"/;
-    GIT_TAG_RE = /\bgit\s+tag\b(?:[^\n]*?-(?:a|s)\s+)?\s*(v[\w.\-+]+)(?:[^\n]*?-m\s+(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'))?/;
-    FILE_TOOLS = /* @__PURE__ */ new Set(["Read", "Edit", "Write", "MultiEdit", "NotebookEdit"]);
-    SHELL_TOOLS = /* @__PURE__ */ new Set(["Bash", "exec", "exec_command", "local_shell"]);
-  }
-});
-
-// src/_shared/digest/toc.ts
-function buildTocEntries(messages, messageLineOffsets) {
-  const out = [];
-  for (let i2 = 0; i2 < messages.length; i2++) {
-    const m = messages[i2];
-    const markers = computeMarkers(m);
-    if (!markers) continue;
-    out.push({
-      turn: i2 + 1,
-      timestamp: m.timestamp ?? "",
-      markers,
-      preview: computePreview(m),
-      line: messageLineOffsets[i2] ?? 0
-    });
-  }
-  return out;
-}
-function computeMarkers(m) {
-  const marks = [];
-  if (m.role === "user" && m.text && m.text.length >= USER_TEXT_MIN) {
-    marks.push("\u{1F9D1}");
-  }
-  if (m.role === "assistant") {
-    let hasEdit = false;
-    let hasCommit = false;
-    for (const b2 of m.contentBlocks ?? []) {
-      if (b2.type !== "tool_use") continue;
-      if (EDIT_TOOLS.has(b2.name)) hasEdit = true;
-      if (SHELL_TOOLS2.has(b2.name)) {
-        const cmd = readCommand(b2);
-        if (cmd && GIT_NOTEWORTHY_RE.test(cmd)) hasCommit = true;
-      }
-    }
-    if (hasCommit) marks.push("\u{1F4BE}");
-    if (hasEdit) marks.push("\u270F\uFE0F");
-    if (m.text && m.text.length >= ASSISTANT_TEXT_MIN && !hasEdit && !hasCommit) {
-      marks.push("\u{1F916}");
-    }
-  }
-  return marks.join("");
-}
-function computePreview(m) {
-  if (m.text) return previewOf2(m.text, 100);
-  const actions = [];
-  for (const b2 of m.contentBlocks ?? []) {
-    if (b2.type !== "tool_use") continue;
-    if (EDIT_TOOLS.has(b2.name)) {
-      const fp = readEditPath(b2);
-      if (fp) actions.push(`${b2.name} ${fp}`);
-      else actions.push(b2.name);
-    } else if (SHELL_TOOLS2.has(b2.name)) {
-      const cmd = readCommand(b2);
-      if (cmd) {
-        const firstLine = cmd.split("\n", 1)[0].trim();
-        actions.push(firstLine);
-      }
-    }
-    if (actions.length >= 2) break;
-  }
-  return previewOf2(actions.join(" \xB7 "), 100);
-}
-function readCommand(b2) {
-  const input = b2.input;
-  if (!input || typeof input !== "object") return null;
-  return commandText2(input.command) ?? commandText2(input.cmd);
-}
-function commandText2(value) {
-  if (typeof value === "string") return value;
-  if (!Array.isArray(value)) return null;
-  const parts = value.filter((part) => typeof part === "string");
-  if (parts.length === 0) return null;
-  const executable2 = parts[0].split(/[/\\]/).pop().toLowerCase();
-  if (["sh", "bash", "zsh", "fish", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"].includes(executable2)) {
-    const commandFlag = parts.findIndex(
-      (part, index) => index > 0 && (/^-[a-z]*c[a-z]*$/i.test(part) || /^--?command$/i.test(part) || /^\/c$/i.test(part))
-    );
-    if (commandFlag >= 0 && parts[commandFlag + 1]) return parts[commandFlag + 1];
-  }
-  return parts.map(formatArg2).join(" ");
-}
-function formatArg2(value) {
-  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(value)) return value;
-  return JSON.stringify(value);
-}
-function readEditPath(b2) {
-  const input = b2.input;
-  if (!input || typeof input !== "object") return null;
-  if (typeof input.file_path === "string") return input.file_path;
-  if (typeof input.patch !== "string") return null;
-  return input.patch.match(/^\*\*\* (?:(?:Add|Update|Delete) File:|Move to:) (.+)$/m)?.[1]?.trim() ?? null;
-}
-function previewOf2(text2, max) {
-  const collapsed = text2.replace(/\s+/g, " ").trim();
-  return collapsed.length > max ? collapsed.slice(0, max - 1) + "\u2026" : collapsed;
-}
-function renderTocMarkdown(entries) {
-  if (entries.length === 0) return "";
-  const header = `# Table of Contents
-
-Importance-based \u2014 real user turns (\u2265${USER_TEXT_MIN} chars), file edits, commits, and substantive assistant replies. Tool-result-only turns omitted.
-
-| # | Time | Marker | Preview | Line |
-|---|------|--------|---------|------|`;
-  const rows = entries.map((e) => {
-    const time = e.timestamp ? e.timestamp.slice(5, 16).replace("T", " ") : "\u2014";
-    const preview = escapeTableCell(e.preview);
-    return `| ${e.turn} | ${time} | ${e.markers} | ${preview} | \u2192L${e.line} |`;
-  });
-  return [header, ...rows].join("\n");
-}
-function escapeTableCell(s) {
-  return s.replace(/\|/g, "\\|").replace(/\n/g, " ");
-}
-var USER_TEXT_MIN, ASSISTANT_TEXT_MIN, GIT_NOTEWORTHY_RE, EDIT_TOOLS, SHELL_TOOLS2;
-var init_toc = __esm({
-  "src/_shared/digest/toc.ts"() {
-    "use strict";
-    USER_TEXT_MIN = 50;
-    ASSISTANT_TEXT_MIN = 200;
-    GIT_NOTEWORTHY_RE = /\bgit\s+(commit|tag)\b/;
-    EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"]);
-    SHELL_TOOLS2 = /* @__PURE__ */ new Set(["Bash", "exec", "exec_command", "local_shell"]);
-  }
-});
-
-// src/spool/writer.ts
-import { lstatSync as lstatSync4, mkdirSync as mkdirSync15, readdirSync as readdirSync11, realpathSync as realpathSync4, writeFileSync as writeFileSync16 } from "node:fs";
-import { basename as basename5, join as join35 } from "node:path";
-function writeSession(repoRoot, s, opts = {}) {
-  const date = s.startedAt.slice(0, 10);
-  const dirRel = ["raw_sessions", s.tool, s.project, date].join("/");
-  const absDir = join35(repoRoot, "raw_sessions", s.tool, s.project, date);
-  mkdirSync15(absDir, { recursive: true });
-  const storageId = s.tool === "codex" ? safeStorageId(s.sessionId) : s.shortId;
-  const base2 = `${s.nameSlug}__${storageId}`;
-  const fileName = `${base2}.md`;
-  const mdRel = `${dirRel}/${fileName}`;
-  const includeReasoning = opts.includeReasoning ?? true;
-  const fullToolResults = opts.fullToolResults ?? process.env.MEMARIUM_FULL_TOOL_RESULTS === "1";
-  writeFileSync16(
-    join35(absDir, fileName),
-    renderMarkdown(s, { includeReasoning, fullToolResults })
-  );
-  const storedParts = [];
-  let parent = repoRoot;
-  for (const part of mdRel.split("/")) {
-    const abs = join35(parent, part);
-    storedParts.push(storedEntryName(parent, part));
-    parent = abs;
-  }
-  return { md: storedParts.join("/") };
-}
-function storedEntryName(parent, requested) {
-  const abs = join35(parent, requested);
-  const identity = lstatSync4(abs, { bigint: true });
-  if (!identity.isSymbolicLink()) return basename5(realpathSync4.native(abs));
-  const names = readdirSync11(parent);
-  if (names.includes(requested)) return requested;
-  const aliases = names.filter((name) => {
-    try {
-      const candidate = lstatSync4(join35(parent, name), { bigint: true });
-      return candidate.dev === identity.dev && candidate.ino === identity.ino;
-    } catch {
-      return false;
-    }
-  });
-  const sameCaseFold = aliases.filter((name) => name.toLowerCase() === requested.toLowerCase());
-  if (sameCaseFold.length === 1) return sameCaseFold[0];
-  if (aliases.length === 1) return aliases[0];
-  throw new Error(`Cannot determine symlink entry spelling: ${abs}`);
-}
-function safeStorageId(sessionId) {
-  return sessionId.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-}
-function renderMarkdown(s, ctx) {
-  const renderedPerMessage = [];
-  for (const m of s.messages) {
-    const md = renderMessageBlock(m, ctx);
-    if (!md) continue;
-    renderedPerMessage.push({ md, src: m });
-  }
-  const bodyParts = [];
-  const messageLineOffsetsRelative = [];
-  let currentLine = 1;
-  for (let i2 = 0; i2 < renderedPerMessage.length; i2++) {
-    messageLineOffsetsRelative.push(currentLine);
-    const md = renderedPerMessage[i2].md;
-    bodyParts.push(md);
-    if (i2 < renderedPerMessage.length - 1) {
-      currentLine += md.split("\n").length + 1;
-    }
-  }
-  const body = bodyParts.join("\n\n");
-  const renderedMessages = renderedPerMessage.map((r2) => r2.src);
-  const manifestRel = extractManifest(renderedMessages, messageLineOffsetsRelative);
-  const tocRel = buildTocEntries(renderedMessages, messageLineOffsetsRelative);
-  const tocMdRel = renderTocMarkdown(tocRel);
-  const frontmatterRel = renderFrontmatter(s, manifestRel);
-  const tocSection = tocMdRel ? `
-
-${tocMdRel}` : "";
-  const prefixRel = frontmatterRel + tocSection + "\n\n";
-  const prefixLineCount = prefixRel.split("\n").length - 1;
-  const manifest = patchManifestLines(manifestRel, prefixLineCount);
-  const toc = tocRel.map((e) => ({ ...e, line: e.line + prefixLineCount }));
-  const frontmatter = renderFrontmatter(s, manifest);
-  const tocMd = renderTocMarkdown(toc);
-  return [frontmatter, tocMd, body].filter(Boolean).join("\n\n");
-}
-function patchManifestLines(m, offset) {
-  return {
-    ...m,
-    commits: m.commits.map((c3) => ({ ...c3, line: c3.line + offset })),
-    candidate_decisions: m.candidate_decisions.map((d) => ({ ...d, line: d.line + offset }))
-  };
-}
-function renderFrontmatter(s, m) {
-  const lines = [
-    "---",
-    `sessionId: ${s.sessionId}`,
-    `tool: ${s.tool}`,
-    `project: ${s.project}`,
-    `projectRaw: ${s.projectRaw}`,
-    `startedAt: ${s.startedAt}`,
-    `endedAt: ${s.endedAt}`,
-    `displayName: ${yamlSafeString(s.displayName)}`,
-    `manifest_version: 1`,
-    `user_turns: ${m.user_turns}`,
-    `assistant_turns: ${m.assistant_turns}`,
-    ...renderToolsUsed(m.tools_used),
-    ...renderCommits(m.commits),
-    ...renderFilesTouched(m.files_touched),
-    ...renderCandidateDecisions(m.candidate_decisions),
-    "---"
-  ];
-  return lines.join("\n");
-}
-function renderToolsUsed(t2) {
-  const entries = Object.entries(t2).sort((a, b2) => b2[1] - a[1]);
-  if (entries.length === 0) return ["tools_used: {}"];
-  return ["tools_used:", ...entries.map(([k2, v]) => `  ${yamlSafeKey(k2)}: ${v}`)];
-}
-function renderCommits(commits) {
-  if (commits.length === 0) return ["commits: []"];
-  return [
-    "commits:",
-    ...commits.map((c3) => `  - { sha: ${yamlSafeString(c3.sha)}, msg: ${yamlSafeString(c3.msg)}, line: ${c3.line} }`)
-  ];
-}
-function renderFilesTouched(files) {
-  if (files.length === 0) return ["files_touched: []"];
-  return [
-    "files_touched:",
-    ...files.map((f) => `  - ${yamlSafeString(f)}`)
-  ];
-}
-function renderCandidateDecisions(decisions) {
-  if (decisions.length === 0) return ["candidate_decisions: []"];
-  return [
-    "candidate_decisions:",
-    ...decisions.map((d) => `  - { line: ${d.line}, preview: ${yamlSafeString(d.preview)} }`)
-  ];
-}
-function yamlSafeString(s) {
-  if (/^[A-Za-z0-9_一-鿿　-〿 -]+$/.test(s) && s === s.trim()) return s;
-  const escaped = s.replace(/'/g, "''");
-  return `'${escaped}'`;
-}
-function yamlSafeKey(s) {
-  if (/^[A-Za-z0-9_-]+$/.test(s)) return s;
-  return `'${s.replace(/'/g, "''")}'`;
-}
-function renderMessageBlock(m, ctx) {
-  const heading = m.role === "user" ? "## User" : m.role === "assistant" ? "## Assistant" : `## ${m.role}`;
-  const ts = m.timestamp ? ` _(${m.timestamp})_` : "";
-  const rendered = renderMessageContent(m.contentBlocks, m.text, m.reasoning, ctx);
-  if (!rendered.trim()) return "";
-  return `${heading}${ts}
-
-${rendered}`;
-}
-function renderMessageContent(blocks, fallbackText, fallbackReasoning, ctx) {
-  if (blocks && blocks.length > 0) {
-    const out2 = [];
-    for (const b2 of blocks) {
-      if (b2.type === "thinking") {
-        if (!ctx.includeReasoning) continue;
-        out2.push(renderThinking(b2.thinking));
-      } else if (b2.type === "text") {
-        if (b2.text.trim()) out2.push(b2.text);
-      } else if (b2.type === "tool_use") {
-        out2.push(renderToolUse(b2, ctx));
-      } else if (b2.type === "tool_result") {
-        out2.push(renderToolResult(b2, ctx));
-      }
-    }
-    return out2.join("\n\n");
-  }
-  const out = [];
-  if (ctx.includeReasoning && fallbackReasoning) {
-    out.push(renderThinking(fallbackReasoning));
-  }
-  if (fallbackText) out.push(fallbackText);
-  return out.join("\n\n");
-}
-function renderThinking(text2) {
-  const quoted = text2.split("\n").map((l) => `> ${l}`).join("\n");
-  return `> \u{1F4AD} _thinking_
-${quoted}`;
-}
-function renderToolUse(b2, ctx) {
-  const inputStr = JSON.stringify(b2.input, null, 2);
-  const truncated = ctx.fullToolResults ? inputStr : maybeTruncate(inputStr, "input");
-  return `### \u{1F527} tool_use: ${b2.name}
-
-\`\`\`json
-${truncated}
-\`\`\``;
-}
-function renderToolResult(b2, ctx) {
-  const truncated = ctx.fullToolResults ? b2.content : maybeTruncate(b2.content, "output");
-  return `### \u2705 tool_result
-
-\`\`\`
-${truncated}
-\`\`\``;
-}
-function maybeTruncate(s, kind) {
-  if (Buffer.byteLength(s, "utf8") <= TRUNCATE_THRESHOLD_BYTES) return s;
-  const lines = s.split("\n");
-  if (lines.length <= 50) {
-    const head2 = s.slice(0, 4e3);
-    const tail2 = s.slice(-1e3);
-    return `${head2}
-
-[... truncated: ${(Buffer.byteLength(s, "utf8") / 1024).toFixed(1)} KB total, showing first 4000 + last 1000 chars ...]
-
-${tail2}`;
-  }
-  const head = lines.slice(0, 30).join("\n");
-  const tail = lines.slice(-10).join("\n");
-  const omitted = lines.length - 40;
-  const sizeKb = (Buffer.byteLength(s, "utf8") / 1024).toFixed(1);
-  return `${head}
-
-[... truncated: ${sizeKb} KB ${kind}, omitting ${omitted} middle lines ...]
-
-${tail}`;
-}
-var TRUNCATE_THRESHOLD_BYTES;
-var init_writer = __esm({
-  "src/spool/writer.ts"() {
-    "use strict";
-    init_manifest();
-    init_toc();
-    TRUNCATE_THRESHOLD_BYTES = 20 * 1024;
   }
 });
 

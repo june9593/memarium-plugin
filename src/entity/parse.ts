@@ -48,5 +48,6 @@ export function parseEntityMarkdown(md: string): EntityPage | null {
     path: "", // filled by caller from the file path
     createdAt: parseDate(fm.createdAt),
     updatedAt: parseDate(fm.updatedAt),
+    ...(fm.locked?.trim() === "true" ? { locked: true } : {}),
   };
 }

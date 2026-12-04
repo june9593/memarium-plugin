@@ -28,6 +28,23 @@ export interface WrittenPaths {
  *  preserves first 30 + last 10 lines + a footer noting the original size. */
 export const TRUNCATE_THRESHOLD_BYTES = 20 * 1024;
 
+/** Memarium frames what it injects into or reads back to a session (the
+ *  SessionStart primer, recall payloads) with paired marker lines. Rendering
+ *  collapses each framed span to a one-line placeholder, so a digest never
+ *  re-learns Memarium's own memory from a transcript. A marker line is the bare
+ *  comment at the start of a line, or a JSON member whose whole value is the
+ *  comment (so JSON stdout stays valid JSON). A marker anywhere else (inline,
+ *  quoted, indented inside a primer body) or without its pair is left as is. */
+export type MemariumFrameKind = "primer" | "recall";
+export function memariumMarker(kind: MemariumFrameKind, edge: "start" | "end"): string {
+  return `<!-- memarium:${kind}:${edge} -->`;
+}
+const MEMARIUM_FRAME =
+  /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):start -->(?:",?)?[ \t]*$[\s\S]*?^(?:[ \t]*"\w+": ")?<!-- memarium:\1:end -->(?:",?)?[ \t]*$/gm;
+export function collapseMemariumFrames(text: string): string {
+  return text.replace(MEMARIUM_FRAME, (_span, kind: string) => `[memarium ${kind} omitted]`);
+}
+
 export function writeSession(
   repoRoot: string,
   s: NormalizedSession,
@@ -233,7 +250,7 @@ function renderMessageContent(
         if (!ctx.includeReasoning) continue;
         out.push(renderThinking(b.thinking));
       } else if (b.type === "text") {
-        if (b.text.trim()) out.push(b.text);
+        if (b.text.trim()) out.push(collapseMemariumFrames(b.text));
       } else if (b.type === "tool_use") {
         out.push(renderToolUse(b, ctx));
       } else if (b.type === "tool_result") {
@@ -246,7 +263,7 @@ function renderMessageContent(
   if (ctx.includeReasoning && fallbackReasoning) {
     out.push(renderThinking(fallbackReasoning));
   }
-  if (fallbackText) out.push(fallbackText);
+  if (fallbackText) out.push(collapseMemariumFrames(fallbackText));
   return out.join("\n\n");
 }
 
@@ -264,9 +281,11 @@ function renderToolUse(b: Extract<ContentBlock, { type: "tool_use" }>, ctx: Rend
 }
 
 function renderToolResult(b: Extract<ContentBlock, { type: "tool_result" }>, ctx: RenderCtx): string {
+  // Collapse before truncating, so a cut can't separate a frame's two markers.
+  const content = collapseMemariumFrames(b.content);
   const truncated = ctx.fullToolResults
-    ? b.content
-    : maybeTruncate(b.content, "output");
+    ? content
+    : maybeTruncate(content, "output");
   return `### ✅ tool_result\n\n\`\`\`\n${truncated}\n\`\`\``;
 }
 

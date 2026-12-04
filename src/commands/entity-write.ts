@@ -3,10 +3,12 @@ import { dirname, join, resolve, sep } from "node:path";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadEntityIndex, saveEntityIndex, upsertEntity } from "../entity/index-store.js";
 import { renderEntityMarkdown, normalizeEntityPageForWrite } from "../entity/render.js";
+import { parseEntityMarkdown } from "../entity/parse.js";
 import type { EntityPage } from "../entity/types.js";
 
 export interface EntityWriteOptions { inputPath?: string; }
-export interface EntityWriteReport { written: number; paths: string[]; }
+/** `skippedLocked`: ids of pages left untouched because a human locked them. */
+export interface EntityWriteReport { written: number; paths: string[]; skippedLocked: string[]; }
 
 interface InputItem { entry: EntityPage; body: string; }
 
@@ -26,8 +28,11 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
 
   let written = 0;
   const paths: string[] = [];
+  const skippedLocked: string[] = [];
 
   for (const { entry, body } of items) {
+    // The lock is a human-only flag: a payload can neither set nor clear it.
+    delete entry.locked;
     // Normalize optional fields so the persisted md + live index agree with a
     // later rebuild: unset project → null, missing dates → today. Without this the
     // renderer emits blanks/nulls that a rebuild would fill differently (#55).
@@ -84,6 +89,14 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
       throw new Error(`entity-write: refusing to write outside memory/entities/ (symlink guard): ${entry.path}`);
     }
 
+    // A page locked on disk (a hand edit the index may not have seen yet) or on
+    // its index row keeps its content: skip it, report it, and go on with the batch.
+    const lockedOnDisk = existsSync(abs) && parseEntityMarkdown(readFileSync(abs, "utf8"))?.locked === true;
+    if (lockedOnDisk || idx.entries[entry.id]?.locked === true) {
+      skippedLocked.push(entry.id);
+      continue;
+    }
+
     // Entity bodies are written verbatim — they reference other entities via
     // plain text, so there is no wikilink-resolution step here.
     const resolvedBody = body;
@@ -95,5 +108,5 @@ export async function entityWriteCmd(opts: EntityWriteOptions): Promise<EntityWr
   }
 
   saveEntityIndex(cfg.repoPath, idx);
-  return { written, paths };
+  return { written, paths, skippedLocked };
 }
