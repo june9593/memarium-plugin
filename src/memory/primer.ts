@@ -20,6 +20,10 @@ export const HOOK_PRIMER_MAX_CHARS = 8000;
  *  can calibrate trust (a 0.3 guess shouldn't read like a 1.0 verified fact). */
 export const TENTATIVE_BELOW = 0.5;
 
+/** Printed once after facts/procedures listed by title only: a title names a
+ *  rule but does not state it, so the agent reads the body before relying on it. */
+export const TITLE_RECALL_HINT = "> Task touches a title above? Recall it by title (memarium:memarium-recall) first; never guess details from a title.";
+
 function num(v: unknown, dflt: number): number {
   return typeof v === "number" && isFinite(v) ? v : dflt;
 }
@@ -135,7 +139,12 @@ export function renderPrimer(
       if (body) core.bodies.set(i, body);
     }
   }
-  const render = () => [head, ...[core, facts, procedures].map(renderSection).filter(Boolean)].join("\n");
+  // The hint follows the last section, so it sits below every title-only entry
+  // and counts against the ceiling like any other line.
+  const render = () => {
+    const titled = [facts, procedures].some((s) => [...s.picks.values()].includes("title"));
+    return [head, ...[core, facts, procedures].map(renderSection).filter(Boolean), ...(titled ? [`${TITLE_RECALL_HINT}\n`] : [])].join("\n");
+  };
   const limit = opts.maxChars;
   if (limit === undefined || !Number.isFinite(limit) || limit < 0) {
     for (const s of [core, facts, procedures]) {

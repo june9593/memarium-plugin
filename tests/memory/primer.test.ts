@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderPrimer } from "../../src/memory/primer.js";
+import { renderPrimer, TITLE_RECALL_HINT } from "../../src/memory/primer.js";
 import type { MemoryEntry } from "../../src/memory/types.js";
 
 function e(over: Partial<MemoryEntry>): MemoryEntry {
@@ -169,6 +169,19 @@ describe("renderPrimer", () => {
     expect(md).toContain("- **a procedure**\n");
     expect(md).not.toContain("FACT-SUMMARY");
     expect(md).not.toContain("PROC-SUMMARY");
+  });
+
+  it("ends a title-only primer with one recall hint; summaries and core-only primers get none", () => {
+    const entries = [
+      e({ id: "semantic/p/f", type: "semantic", title: "a fact", summary: "FACT-SUMMARY" }),
+      e({ id: "procedural/p/x", type: "procedural", title: "a procedure", summary: "PROC-SUMMARY" }),
+    ];
+    const md = renderPrimer("p", entries, { compact: true, maxChars: 8000 });
+    expect(TITLE_RECALL_HINT.length).toBeLessThanOrEqual(120);
+    expect(md.split(TITLE_RECALL_HINT)).toHaveLength(2);
+    expect(md.endsWith(`- **a procedure**\n\n${TITLE_RECALL_HINT}\n`)).toBe(true);
+    expect(renderPrimer("p", entries)).not.toContain(TITLE_RECALL_HINT);
+    expect(renderPrimer("p", [e({ id: "core/g", type: "core", title: "core rule" })], { compact: true })).not.toContain(TITLE_RECALL_HINT);
   });
 
   it("maxChars is a hard ceiling: facts are trimmed before procedures and the cut is counted", () => {
