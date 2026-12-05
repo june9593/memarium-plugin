@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.24.0 — 2026-12-05
+
+### Source anchors: check a memory against the session it came from
+
+- A memory can carry optional `evidence` anchors,
+  `<tool>:<sessionId>#L<start>-L<end>` (or `#L<line>`), pointing at the lines
+  of the synced `raw_sessions/*.md` it was written from. The digest skill fills
+  them for important facts and decisions. Entries without anchors render and
+  index exactly as before; `sourceSessions` stays the digest receipt, and a
+  rewrite of the same id keeps earlier anchors.
+- New read-only `memory-evidence --id <id> [--json]` prints each anchor's
+  numbered lines (at most 60). Sessions resolve through the spool index, this
+  device's and then the aggregated overlay's; only `.md` files inside
+  `raw_sessions/` are read. A missing file, an out-of-range line or a malformed
+  anchor is reported per anchor, and the output is framed like recall's so a
+  captured excerpt is not digested again.
+- Recall hits with anchors carry `evidence` and a vetted `evidenceCommand`.
+- Anchors are line numbers: when a continued session is synced again, its
+  header grows and the lines below move, so an anchor can point a few lines off
+  without being flagged. An excerpt confirms a claim only if it supports it.
+
 ## 0.23.2 — 2026-12-04
 
 ### Documentation: 0.23.1 highlights and measured numbers

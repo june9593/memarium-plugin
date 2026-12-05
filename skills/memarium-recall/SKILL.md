@@ -95,6 +95,12 @@ Output:
   or error names.
 - **`source: "overlay"`** means it came from a sibling device (cross-device recall).
   `path` is already resolved to the right tree — pass it straight to `Read`.
+- **`evidence`** (only on entries that have it) anchors the memory to raw session
+  lines. To check the original wording before relying on a claim, run
+  `"$VBP" <evidenceCommand>` **verbatim** (null → don't build one from `id`).
+  `[source missing]` / `[lines out of range]` means it can't be verified here. A
+  re-synced (continued) session can shift lines: count it verified only when the
+  excerpt itself supports the claim.
 - With **no `--q`**, recall returns a scope-eligible overview + a `primer` header
   (like a "what do we know here" catch-up).
 - **`coldStorage`** (usually `[]`) is the **archive valve**: when the live memory

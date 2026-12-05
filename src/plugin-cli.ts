@@ -276,6 +276,16 @@ export async function run(argv: string[]) {
     });
 
   program
+    .command("memory-evidence")
+    .description("Read-only: print the raw_sessions/*.md lines a memory's evidence anchors (<tool>:<sessionId>#L<start>[-L<end>]) point at. Never writes.")
+    .requiredOption("--id <memoryId>", "memory id (e.g. semantic/<project>/<slug>)")
+    .option("--json", "emit structured JSON instead of a human report")
+    .action(async (o: { id: string; json?: boolean }) => {
+      const { memoryEvidenceCmd } = await import("./commands/memory-evidence.js");
+      memoryEvidenceCmd(o);
+    });
+
+  program
     .command("first-run")
     .description("Show one-time onboarding tip if not shown before. Used by skill at start.")
     .action(async () => {
