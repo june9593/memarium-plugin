@@ -20113,8 +20113,9 @@ function sessionTrees(repoPath) {
 function readSource(trees, key) {
   for (const t2 of trees) {
     const row = Object.hasOwn(t2.rows, key) ? t2.rows[key] : null;
-    const rel = row?.relativePath;
-    if (typeof rel !== "string" || isAbsolute(rel)) continue;
+    const raw = row?.relativePath;
+    const rel = typeof raw === "string" ? raw.replace(/\.raw\.json(?:\.enc)?$/, ".md") : "";
+    if (!rel.endsWith(".md") || isAbsolute(rel)) continue;
     try {
       const real = realpathSync5(join30(t2.root, rel));
       if (!real.startsWith(join30(realpathSync5(t2.root), "raw_sessions") + sep8)) continue;

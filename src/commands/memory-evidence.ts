@@ -57,8 +57,10 @@ function sessionTrees(repoPath: string): Tree[] {
 function readSource(trees: Tree[], key: string): { path: string; lines: string[] } | null {
   for (const t of trees) {
     const row = Object.hasOwn(t.rows, key) ? t.rows[key] as { relativePath?: unknown } | null : null;
-    const rel = row?.relativePath;
-    if (typeof rel !== "string" || isAbsolute(rel)) continue;
+    const raw = row?.relativePath;
+    // Legacy rows name the `.raw.json(.enc)` sibling; read its `.md` render (same swap as prepare.ts).
+    const rel = typeof raw === "string" ? raw.replace(/\.raw\.json(?:\.enc)?$/, ".md") : "";
+    if (!rel.endsWith(".md") || isAbsolute(rel)) continue;
     try {
       const real = realpathSync(join(t.root, rel));
       if (!real.startsWith(join(realpathSync(t.root), "raw_sessions") + sep)) continue;
