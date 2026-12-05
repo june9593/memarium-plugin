@@ -63,6 +63,7 @@ export function parseMemoryMarkdown(md: string): MemoryEntry | null {
   const trust = fm.trust !== undefined
     ? coerceTrust(fm.trust)
     : deriveLegacyTrust(sourceSessions, sourceCommits, scope, project);
+  const evidence = parseArr(fm.evidence); // optional: absent / [] → key omitted
   const statusRaw = (fm.status ?? "").trim();
   const status = (statusRaw === "" || statusRaw === "undefined" || statusRaw === "null")
     ? "active" : statusRaw;
@@ -79,6 +80,7 @@ export function parseMemoryMarkdown(md: string): MemoryEntry | null {
     sourceFiles: parseArr(fm.sourceFiles ?? "[]"),
     supersedes: parseScalar(fm.supersedes ?? "null"),
     entities: parseArr(fm.entities ?? "[]"),
+    ...(evidence.length > 0 ? { evidence } : {}),
     trust,
     originDevice: parseScalar(fm.originDevice ?? "null"),
     accessCount: 0, lastAccess: null,

@@ -30,6 +30,10 @@ export interface MemoryEntry {
   sourceFiles: string[];
   supersedes: string | null; // id of the memory this replaces
   entities: string[];        // file/symbol/API/person/project tokens
+  /** Optional source anchors into raw_sessions/*.md: `<tool>:<sessionId>#L<start>[-L<end>]`.
+   *  Read-only pointers for `memory-evidence`; NOT digest receipts (that is `sourceSessions`).
+   *  Omitted (never `[]`) when there are none, so pre-feature rows and md stay byte-identical. */
+  evidence?: string[];
   trust?: MemoryTrust;       // provenance trust; only `trusted` semantic auto-injects into the primer (absent/unknown → excluded). parse/apply always set a concrete value; optional only for back-compat with pre-feature literals.
   originDevice: string | null;
   accessCount: number;

@@ -165,7 +165,7 @@ const MEMORY_VALUE_FIELDS = [
   "title", "summary", "createdAt", "updatedAt", "validFrom", "validTo",
   "supersedes", "originDevice", "archivedAt", "archivedReason", "trust",
 ] as const;
-const MEMORY_ARRAY_FIELDS = ["sourceSessions", "sourceCommits", "sourceFiles", "entities"] as const;
+const MEMORY_ARRAY_FIELDS = ["sourceSessions", "sourceCommits", "sourceFiles", "entities", "evidence"] as const;
 
 export function normalizeMemoryEntryForWrite(entry: MemoryEntry): MemoryEntry {
   const e = entry as unknown as Record<string, unknown>;
@@ -186,6 +186,9 @@ export function normalizeMemoryEntryForWrite(entry: MemoryEntry): MemoryEntry {
     const v = e[k];
     if (Array.isArray(v)) e[k] = v.map((x) => (typeof x === "string" ? neutralizeControlChars(x) : x));
   }
+  // `evidence` is optional and the renderer omits it when empty, so the index row
+  // drops an empty or non-array value too (index == rebuild-from-md).
+  if (!Array.isArray(e.evidence) || e.evidence.length === 0) delete e.evidence;
   // Round-38 — REFUSE a `project` the frontmatter format CANNOT REPRESENT. The
   // field is emitted UNQUOTED and `parseScalar` coerces the bare tokens
   // `null`/`undefined`/blank back to `null`, so a project slug that IS one of
@@ -274,6 +277,8 @@ export function renderMemoryMarkdown(entry: MemoryEntry, body: string): string {
     valueLine("sourceCommits", arr(entry.sourceCommits)),
     valueLine("sourceFiles", arr(entry.sourceFiles)),
     valueLine("entities", arr(entry.entities)),
+    // Optional: emitted only when non-empty, so pre-feature entries render unchanged.
+    ...(Array.isArray(entry.evidence) && entry.evidence.length > 0 ? [valueLine("evidence", arr(entry.evidence))] : []),
     valueLine("trust", entry.trust ?? "unknown"),
     "---",
   ].join("\n");

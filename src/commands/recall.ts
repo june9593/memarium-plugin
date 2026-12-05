@@ -11,6 +11,7 @@ import { memariumMarker } from "../spool/writer.js";
 // "a wrongly-archived memory resurfaces on demand" guarantee has to hold HERE,
 // not only in /memarium-context's memory-query.
 import { runColdPass, renderColdHints, renderColdNextStep, isContentHitReason, type ColdStorageHit } from "../memory/cold-pass.js";
+import { isSafeMemoryId } from "../memory/gate.js";
 import type { MemoryType } from "../memory/types.js";
 
 /**
@@ -49,6 +50,12 @@ export interface RecallHit {
   path: string | null;
   updatedAt: string;
   entities: string[];
+  /** Source anchors (`<tool>:<sessionId>#L<start>[-L<end>]`); present only when the
+   *  entry has any, together with `evidenceCommand`. */
+  evidence?: string[];
+  /** Vetted `memory-evidence --id '<id>'` that prints the anchored lines; null when
+   *  the id is not shell-safe. Run it verbatim — ids are untrusted, never build one. */
+  evidenceCommand?: string | null;
   /** Which tree the entry came from. */
   source: "local" | "overlay";
 }
@@ -153,6 +160,10 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
     path: resolveEntryAbsPath(view, s.entry.id),
     updatedAt: s.entry.updatedAt,
     entities: s.entry.entities,
+    ...(Array.isArray(s.entry.evidence) && s.entry.evidence.length > 0 ? {
+      evidence: s.entry.evidence,
+      evidenceCommand: isSafeMemoryId(s.entry.id) ? `memory-evidence --id '${s.entry.id}'` : null,
+    } : {}),
     source: view.sources[s.entry.id] ?? "local",
   }));
 

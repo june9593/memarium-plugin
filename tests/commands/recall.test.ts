@@ -280,4 +280,20 @@ describe("recall (2-stage over typed memory)", () => {
     expect(shown25.last).not.toBe("semantic/code-demo/sql");
     expect(shown25.recorded).toEqual(shown26.recorded);
   });
+
+  it("exposes evidence with a vetted evidenceCommand only on entries that carry anchors", async () => {
+    writeLocalIndex({
+      "semantic/code-demo/a": mk({ id: "semantic/code-demo/a", title: "widget a", path: "memory/semantic/code-demo/a.md",
+        evidence: ["claude:s1#L3-L9"] }),
+      "semantic/code-demo/b c": mk({ id: "semantic/code-demo/b c", title: "widget b", path: "memory/semantic/code-demo/b c.md",
+        evidence: ["claude:s1#L1"] }),
+      "semantic/code-demo/d": mk({ id: "semantic/code-demo/d", title: "widget d", path: "memory/semantic/code-demo/d.md" }),
+    });
+    const hits = Object.fromEntries((await run({ cwd: "/work/code-demo", q: "widget" })).entries.map((h: { id: string }) => [h.id, h]));
+    expect(hits["semantic/code-demo/a"]).toMatchObject({ evidence: ["claude:s1#L3-L9"],
+      evidenceCommand: "memory-evidence --id 'semantic/code-demo/a'" });
+    expect(hits["semantic/code-demo/b c"].evidenceCommand).toBeNull(); // not shell-safe → never a command
+    expect(hits["semantic/code-demo/d"]).not.toHaveProperty("evidence");
+    expect(hits["semantic/code-demo/d"]).not.toHaveProperty("evidenceCommand");
+  });
 });
