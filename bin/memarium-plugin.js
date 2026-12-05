@@ -16245,7 +16245,11 @@ function renderPrimer(project, entries, opts = {}) {
       if (body) core.bodies.set(i2, body);
     }
   }
-  const render = () => [head, ...[core, facts, procedures].map(renderSection).filter(Boolean)].join("\n");
+  const render = () => {
+    const titled = [facts, procedures].some((s) => [...s.picks.values()].includes("title"));
+    return [head, ...[core, facts, procedures].map(renderSection).filter(Boolean), ...titled ? [`${TITLE_RECALL_HINT}
+`] : []].join("\n");
+  };
   const limit = opts.maxChars;
   if (limit === void 0 || !Number.isFinite(limit) || limit < 0) {
     for (const s of [core, facts, procedures]) {
@@ -16267,7 +16271,7 @@ function renderPrimer(project, entries, opts = {}) {
   const out = render();
   return out.length > limit ? clip(out, Math.floor(limit)) : out;
 }
-var MAX_PER_SECTION, HOOK_PRIMER_MAX_CHARS, TENTATIVE_BELOW, CLIPPED;
+var MAX_PER_SECTION, HOOK_PRIMER_MAX_CHARS, TENTATIVE_BELOW, TITLE_RECALL_HINT, CLIPPED;
 var init_primer = __esm({
   "src/memory/primer.ts"() {
     "use strict";
@@ -16277,6 +16281,7 @@ var init_primer = __esm({
     MAX_PER_SECTION = 12;
     HOOK_PRIMER_MAX_CHARS = 8e3;
     TENTATIVE_BELOW = 0.5;
+    TITLE_RECALL_HINT = "> Task touches a title above? Recall it by title (memarium:memarium-recall) first; never guess details from a title.";
     CLIPPED = "\n\u2026(primer truncated)\n";
   }
 });
