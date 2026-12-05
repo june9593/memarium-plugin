@@ -47,6 +47,7 @@ describe("memory-evidence (read-only anchor → raw session lines)", () => {
       "claude:esc": row("raw_sessions/../memory/secret.md"),
       "claude:abs": row(join(fakeHome, "outside.md")),
       "claude:link": row("raw_sessions/claude/link.md"),
+      "claude:legacy": row("raw_sessions/claude/code-demo/2026-01-01/foo.raw.json"),
     } }));
     stdout = [];
     vi.spyOn(process.stdout, "write").mockImplementation((c) => {
@@ -98,6 +99,12 @@ describe("memory-evidence (read-only anchor → raw session lines)", () => {
     expect(buildEvidenceReport(ID).evidence).toEqual([]);
     memoryEvidenceCmd({ id: ID });
     expect(stdout.join("")).toContain("(no evidence anchors recorded for this memory)");
+  });
+
+  it("reads the .md render when a legacy index row still names the .raw.json sibling", async () => {
+    put(join(repo, "raw_sessions/claude/code-demo/2026-01-01/foo.md"), lines(5));
+    const [e] = await report(["claude:legacy#L2-L3"]);
+    expect(e).toMatchObject({ status: "ok", path: "raw_sessions/claude/code-demo/2026-01-01/foo.md", excerpt: "2  line 2\n3  line 3" });
   });
 
   it("resolves a session only the aggregated overlay holds", async () => {
