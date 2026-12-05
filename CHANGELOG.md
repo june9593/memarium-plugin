@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.24.1 — 2026-12-06
+
+### Digest: one dense entry per topic, hard rules routed to core
+
+- The digest settles each memory's `type` and `scope` first, then folds a
+  topic's constraints and conclusions into one structured entry of that type
+  and scope instead of several fragments of one conversation. The episodic and
+  facts it writes should not run longer than the key dialogue they distill.
+- `update` and `merge` only join entries of the same type and scope. A new
+  `core` or `procedural` rule is never merged into a `semantic` entry or skipped
+  because one mentions it; it goes to `memory-propose` on its own. The
+  in-session retro skill skips only a match of the same value, type and scope.
+- A rule every change must obey (a security or redaction format, an API/CLI
+  contract, an architecture red line, a release or test gate) is proposed as
+  project-scoped `core` instead of being stored as `semantic`, which holds
+  reference facts. Core rules still need human approval; once approved, the
+  primer shows them in full.
+
+### Primer: recall a titled entry instead of guessing
+
+- When facts and procedures are listed by title only (the SessionStart
+  primer), the primer ends with one line asking the agent to recall an entry by
+  its title before relying on it. The line counts against the primer's
+  character ceiling; primers that show summaries are unchanged.
+
+### Documentation
+
+- README (English and Chinese) describes 0.24.0's source anchors and
+  `memory-evidence`, lists it among the subcommands, and summarizes 0.24.1.
+
 ## 0.24.0 — 2026-12-05
 
 ### Source anchors: check a memory against the session it came from
@@ -12,7 +42,8 @@
   rewrite of the same id keeps earlier anchors.
 - New read-only `memory-evidence --id <id> [--json]` prints each anchor's
   numbered lines (at most 60). Sessions resolve through the spool index, this
-  device's and then the aggregated overlay's; only `.md` files inside
+  device's and then the aggregated overlay's (a legacy row naming a
+  `.raw.json(.enc)` file resolves to its `.md` render); only `.md` files inside
   `raw_sessions/` are read. A missing file, an out-of-range line or a malformed
   anchor is reported per anchor, and the output is framed like recall's so a
   captured excerpt is not digested again.
