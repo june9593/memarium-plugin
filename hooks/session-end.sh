@@ -10,6 +10,8 @@
 # no new insight means no write, and a user's refusal must not be retried.
 # stop_hook_active prevents a loop. Missing/unsupported evidence and errors
 # remain nonblocking; the hook never writes memory or calls an LLM.
+# MEMARIUM_RETRO_HOOK=0 turns it off before node starts.
+[ "${MEMARIUM_RETRO_HOOK:-1}" = "0" ] && exit 0
 VBP="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/bin/memarium-plugin.js}"
 # Fallback: pick the HIGHEST installed version by semver (sort -V), not the most
 # recently-touched dir (ls -td by mtime) — with several cached version dirs

@@ -3,6 +3,7 @@ import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { loadQaIndex } from "../qa/index-store.js";
 import { scoreQa } from "../qa/score.js";
 import type { QaKind } from "../qa/types.js";
+import { memariumMarker } from "../spool/writer.js";
 
 export interface QaQueryOptions {
   cwd?: string;
@@ -44,5 +45,6 @@ export async function qaQueryCmd(opts: QaQueryOptions): Promise<void> {
     score: s.score,
     whyMatched: s.whyMatched,
   }));
-  process.stdout.write(JSON.stringify({ project, qa: compact }, null, 2) + "\n");
+  // Framed like recall, so a transcript that captured it collapses in the spool.
+  process.stdout.write(JSON.stringify({ memarium: memariumMarker("recall", "start"), project, qa: compact, memariumEnd: memariumMarker("recall", "end") }, null, 2) + "\n");
 }

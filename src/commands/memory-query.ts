@@ -4,7 +4,7 @@ import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
 import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
 import { scoreMemories, isArchived, usedIds, type ScoredMemory } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
-import { renderPrimer } from "../memory/primer.js";
+import { framedJson } from "../spool/writer.js";
 // R2 cold-storage valve — SHARED with `recall` (src/memory/cold-pass.ts) so both
 // primary recall surfaces honour archival's "wrongly-archived resurfaces on
 // demand" guarantee identically.
@@ -15,17 +15,31 @@ export interface MemoryQueryOptions { cwd?: string; project?: string; type?: str
 
 export type { ColdStorageHit };
 
-export interface MemoryQueryResult {
+/** The fields a reader uses to choose an entry and open it. */
+export type QueryEntry = Pick<MemoryEntry, "id" | "type" | "scope" | "title" | "summary" | "path" | "status" | "trust" | "updatedAt">
+  & Partial<Pick<MemoryEntry, "supersedes" | "validTo">>;
+export interface QueryHit { entry: QueryEntry; score: number; whyRecalled: string }
+
+const SECTIONS = ["core", "procedures", "semantic", "untrustedSemantic", "episodes", "conflicts"] as const;
+type Section = typeof SECTIONS[number];
+
+export interface MemoryQueryResult extends Record<Section, QueryHit[]> {
   project: string | null;
-  primer: string;
-  core: ScoredMemory[];
-  procedures: ScoredMemory[];
-  semantic: ScoredMemory[];
-  untrustedSemantic: ScoredMemory[];
-  episodes: ScoredMemory[];
-  conflicts: { entry: MemoryEntry; score: number; whyRecalled: string }[];
   coldStorage: ColdStorageHit[];
-  meta: { total: number; project: string | null };
+  /** `truncated`: how many entries each section left out past its first SECTION_LIMIT. */
+  meta: { total: number; project: string | null; truncated: Partial<Record<Section, number>> };
+}
+
+/** Entries per section; the rest are counted in meta.truncated. */
+const SECTION_LIMIT = 10;
+
+function queryHit(entry: MemoryEntry, score: number, whyRecalled: string): QueryHit {
+  const { id, type, scope, title, summary, path, status, trust, updatedAt, supersedes, validTo } = entry;
+  return {
+    entry: { id, type, scope, title, summary, path, status, trust, updatedAt,
+      ...(supersedes ? { supersedes } : {}), ...(validTo ? { validTo } : {}) },
+    score: Math.round(score * 10) / 10, whyRecalled,
+  };
 }
 
 function isType(s: string | undefined): MemoryType | null {
@@ -69,7 +83,7 @@ export async function memoryDedupCheckCmd(opts: MemoryQueryOptions): Promise<Ded
   const note = !query ? "pass --q with the new item's title and summary"
     : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : undefined;
   const result: DedupCheckResult = { project, query, candidates, decide: DEDUP_DECIDE, ...(note ? { note } : {}) };
-  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+  process.stdout.write(framedJson("recall", result));
   return result;
 }
 
@@ -92,7 +106,7 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
 
   // Overlay device-local usage onto the in-memory entries BEFORE scoring, so
   // accessCount/lastAccess affect ranking. This runs on EVERY path (incl. the
-  // empty-q primer refresh used by /memarium-context) — overlay is read-only and
+  // empty-q load used by /memarium-context) — overlay is read-only and
   // never persisted back to the synced index. (Bumping is separate; see below.)
   const usage = loadUsage(cfg.repoPath);
   overlayUsage(entries, usage);
@@ -105,29 +119,19 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
 
   const byType = (t: MemoryType): ScoredMemory[] => scored.filter((s) => s.entry.type === t);
 
-  // primer: render on query so it always reflects current memory (merged view).
-  // We do NOT persist it to memory/_primer/<project>.md anymore — memory-primer
-  // renders live from the same merged view, so a written file would just be a
-  // stale, local-only snapshot of a cross-device render (P0b detail B).
-  let primer = "";
-  if (project) {
-    primer = renderPrimer(project, entries, { sessionTimes });
-  }
-
   // Archived is out of recall on ALL read surfaces — exclude it here too. An
   // entry archived via the "expired" rule keeps validTo !== null, so without this
   // guard it would still match the time-bounded rule and leak into every payload's
   // conflicts section (the R2 cold-storage valve is the ONLY archived read path).
+  // Scoped like the other sections: global/user, plus the resolved project's own.
+  const inScope = (e: MemoryEntry) => e.scope === "global" || e.scope === "user" || (project !== null && e.scope === `project:${project}`);
   const conflicts = entries
-    .filter((e) => !isArchived(e) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null))
-    .map((e) => ({
-      entry: e,
-      score: 0,
-      whyRecalled:
-        e.status === "superseded" ? "superseded"
-        : e.supersedes !== null ? "supersedes-other"
-        : "time-bounded",
-    }));
+    .filter((e) => !isArchived(e) && inScope(e) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null))
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)))
+    .map((e) => queryHit(e, 0,
+      e.status === "superseded" ? "superseded"
+      : e.supersedes !== null ? "supersedes-other"
+      : "time-bounded"));
 
   // Split semantic by trust (#23): only `trusted` semantic is shown as plain
   // "Project facts"; untrusted/unknown semantic goes in a SEPARATE group so the
@@ -158,19 +162,29 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
     entries: view.entries, scored, query: scoreQuery, sources: view.sources,
   });
 
+  const hits = (list: ScoredMemory[]) => list.map((s) => queryHit(s.entry, s.score, s.whyRecalled));
+  const full: Record<Section, QueryHit[]> = {
+    core: hits(byType("core")),
+    procedures: hits(byType("procedural")),
+    semantic: hits(semanticAll.filter(isTrusted)),
+    untrustedSemantic: hits(semanticAll.filter((s) => !isTrusted(s))),
+    episodes: hits(byType("episodic")),
+    conflicts,
+  };
+  const truncated: Partial<Record<Section, number>> = {};
+  for (const s of SECTIONS) if (full[s].length > SECTION_LIMIT) truncated[s] = full[s].length - SECTION_LIMIT;
   const payload: MemoryQueryResult = {
     project,
-    primer,
-    core: byType("core"),
-    procedures: byType("procedural"),
-    semantic: semanticAll.filter(isTrusted),
-    untrustedSemantic: semanticAll.filter((s) => !isTrusted(s)),
-    episodes: byType("episodic"),
-    conflicts,
+    core: full.core.slice(0, SECTION_LIMIT),
+    procedures: full.procedures.slice(0, SECTION_LIMIT),
+    semantic: full.semantic.slice(0, SECTION_LIMIT),
+    untrustedSemantic: full.untrustedSemantic.slice(0, SECTION_LIMIT),
+    episodes: full.episodes.slice(0, SECTION_LIMIT),
+    conflicts: full.conflicts.slice(0, SECTION_LIMIT),
     coldStorage,
-    meta: { total: scored.length, project },
+    meta: { total: scored.length, project, truncated },
   };
-  process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+  process.stdout.write(framedJson("recall", payload));
 
   // Human hint for cold storage → stderr, so the JSON on stdout stays a clean
   // machine payload for the skill (memory-query is consumed as JSON). Lines are

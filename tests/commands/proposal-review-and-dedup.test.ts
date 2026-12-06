@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MemoryEntry } from "../../src/memory/types.js";
+import { collapseMemariumFrames } from "../../src/spool/writer.js";
 
 // Proposal review at queue scale (grouped memory-diff, several --id per review
 // command) and the pre-write similarity check, through the CLI entry point. Each
@@ -182,7 +183,9 @@ describe("memory-query --dedup-check", () => {
 
   it("lists the 5 current entries most like the item, most shared words first, and records no usage", async () => {
     await seedFacts();
-    const r = JSON.parse(await cli("memory-query", "--project", "p", "--dedup-check", "--q", Q));
+    const out = await cli("memory-query", "--project", "p", "--dedup-check", "--q", Q);
+    expect(collapseMemariumFrames(out)).toBe("{\n[memarium recall omitted]\n}\n");
+    const r = JSON.parse(out);
     expect(r.candidates.map((c: { id: string }) => c.id))
       .toEqual(["semantic/p/s1", "semantic/p/s2", "semantic/p/s3", "semantic/_global/g1", "semantic/p/s4"]);
     expect(r.candidates[0]).toMatchObject({ type: "semantic", title: "s1", summary: Q, status: "active", path: join(repo, "memory/semantic/p/s1.md") });

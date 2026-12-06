@@ -2,59 +2,64 @@
 //
 // Plugin's "borrowed-tenant" rule (spec §4): plugin must work on a plain
 // directory at ~/.memarium/session-repo/, even when ~/.memarium/config.json
-// does not exist (i.e. user has not run npm `memarium init`). The shared
-// readConfig() throws in that case; this wrapper returns a minimal default
-// instead, pointing repoPath at the spool root.
+// does not exist (i.e. user has not run npm `memarium init`). This reader
+// returns a minimal default in that case, pointing repoPath at the spool root.
 //
-// Plugin commands should call readPluginConfig() instead of readConfig().
 // Plugin never writes config.json — that's npm memarium's job (memarium init).
 //
-// Note: we recompute the config path on every call (via homedir()) instead of
-// caching it at module-load time. This is so vi.stubEnv("HOME", ...) in tests
-// works correctly. The shared _shared/config.ts caches CONFIG_PATH at module
-// load — we don't reuse its configExists() for that reason.
+// Note: we recompute the config path on every call (via memariumHome()) instead
+// of caching it at module-load time, so vi.stubEnv("HOME", ...) in tests works.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readConfig, migrateLegacyConfigDir, type Config } from "../_shared/config.js";
 import { memariumHome } from "../memarium-home.js";
+
+/** The fields of config.json (written by the npm CLI) that plugin commands read. */
+export interface PluginConfig { repoPath: string; repoUrl: string; deviceBranch: string }
 
 function configPath(): string {
   return join(memariumHome(), "config.json");
 }
 
-/** Default config used when ~/.memarium/config.json doesn't exist. Only the
- *  fields plugin commands actually read are meaningful; the rest are
- *  schema-required placeholders. */
-function defaultPluginConfig(): Config {
-  return {
-    repoPath: join(memariumHome(), "session-repo"),
-    repoUrl: "",
-    deviceBranch: "",
-    runner: "claude-cli",
-    enableAggregateCI: false,
-    includeReasoning: true,
-    threadingConcurrency: 4,
-    threadingMaxAttempts: 3,
-    digestEnabled: true,
-  };
+/** Default config used when ~/.memarium/config.json doesn't exist. */
+function defaultPluginConfig(): PluginConfig {
+  return { repoPath: join(memariumHome(), "session-repo"), repoUrl: "", deviceBranch: "" };
 }
 
-export function readPluginConfig(): Config {
+/** One-shot move of the pre-rename `~/.vibebook/` to `~/.memarium/`, as the npm
+ *  CLI's migrateLegacyConfigDir does: rewrites the `~/.vibebook` paths stored in
+ *  config.json and repairs the aggregated worktree's links to session-repo.
+ *  Idempotent and best-effort; a no-op once `~/.memarium/` exists. */
+export function migrateLegacyConfigDir(): void {
+  const legacy = join(homedir(), ".vibebook"), dir = join(homedir(), ".memarium");
+  if (existsSync(dir) || !existsSync(legacy)) return;
+  try {
+    renameSync(legacy, dir);
+    const p = join(dir, "config.json");
+    let repoPath = join(dir, "session-repo");
+    if (existsSync(p)) {
+      const raw = readFileSync(p, "utf8");
+      const fixed = raw.split(legacy).join(dir).split("~/.vibebook").join("~/.memarium");
+      if (fixed !== raw) writeFileSync(p, fixed);
+      try { const r = (JSON.parse(fixed) as { repoPath?: string }).repoPath; if (r) repoPath = r.replace(/^~(?=$|\/)/, homedir()); } catch { /* keep default */ }
+    }
+    const agg = join(dir, "aggregated");
+    if (existsSync(agg)) spawnSync("git", ["-C", repoPath, "worktree", "repair", agg], { stdio: "ignore", timeout: 10_000 });
+  } catch { /* best-effort */ }
+}
+
+export function readPluginConfig(): PluginConfig {
   // Borrowed-tenant users may still have data under the pre-rename ~/.vibebook/.
   // Migrate it to ~/.memarium/ before we look for config.json (best-effort).
   // Sandbox runs (MEMARIUM_DIR set) must never trigger the real ~/.vibebook →
   // ~/.memarium migration — skip it there.
   if (!process.env.MEMARIUM_DIR) migrateLegacyConfigDir();
   if (!existsSync(configPath())) return defaultPluginConfig();
-  // configPath() exists. _shared/config.ts caches its CONFIG_PATH at module
-  // load though — in tests that's the wrong path. Read + parse the real file
-  // directly here too, bypassing readConfig() entirely, so test stubbing
-  // works end-to-end.
   try {
     const raw = readFileSync(configPath(), "utf8");
-    return JSON.parse(raw) as Config;
+    return JSON.parse(raw) as PluginConfig;
   } catch {
     // Corrupt or unreadable config — fall back to default rather than crashing.
     return defaultPluginConfig();

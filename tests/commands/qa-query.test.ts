@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { saveQaIndex, upsertQa } from "../../src/qa/index-store.js";
 import { emptyQaIndex, type QaEntry } from "../../src/qa/types.js";
 import { qaQueryCmd } from "../../src/commands/qa-query.js";
+import { collapseMemariumFrames } from "../../src/spool/writer.js";
 
 let home: string, repo: string, out: string[];
 function entry(over: Partial<QaEntry>): QaEntry {
@@ -31,6 +32,7 @@ describe("qaQueryCmd", () => {
     saveQaIndex(repo, idx);
     await qaQueryCmd({ cwd: "/whatever/p", q: "build" });
     const payload = JSON.parse(out.join(""));
+    expect(collapseMemariumFrames(out.join(""))).toBe("{\n[memarium recall omitted]\n}\n");
     expect(payload.qa[0].entry.id).toBe("qa/p/build");
     expect(payload.qa[0].entry.answerSummary).toBe("npm build");
     expect(payload.qa[0].entry.path).toBe("memory/qa/p/build.md");

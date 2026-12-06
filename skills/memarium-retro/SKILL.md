@@ -27,8 +27,12 @@ absolute path. If nothing resolves, stop.
    gotcha); `episodic` (rare).
 3. **Fact hygiene**: say who owns each named project, bind every number to a
    project and time, and spell out relationships (authored, forked from).
-4. **Dedup**: `"$VBP" memory-query --cwd "$(pwd)" --q "<keywords>"`. Same value,
-   type and scope: skip. A real correction: new entry with `supersedes: <old-id>`.
+4. **Dedup**: `"$VBP" memory-query --cwd "$(pwd)" --dedup-check --q "<keywords>"`
+   lists up to 5 current entries most like the item and records no usage. Only
+   one of the same type and scope is a match. Pick one, as its `decide` says:
+   **store** (none says it: new id) · **update** (one says it with a changed
+   value: rewrite that entry under its id) · **merge** (it adds to one: write the
+   combined entry under that id) · **skip** (already covered: write nothing).
 5. **Fields** (`{ entry, body }`): `scope` is `global`, `user` or
    `project:<slug>`. `semantic` needs `trust`, `trusted` only for
    the user's verified own work here, else `untrusted`. Set `entities`,
