@@ -66,6 +66,12 @@ Self-contained: no extra CLI required, no cloud service, your data stays local a
 | **v4 — self-evolution gate** | A **"memory-PR"** flow: changes to long-term `core` / `procedural` / pinned memory can't be written directly — the agent must `memory-propose`; a human reviews with `memory-diff` and applies with `memory-approve` (or `memory-reject`). One bad summary can't silently poison long-term behavior. A change to what a current fact says (via `supersedes`, or a rewrite of its id) goes live only when it cites a session the fact does not cite, observed after all of the fact's evidence: observation times come from the session indexes, never from `validFrom`, write dates or session ids. An older or unverified change — including any change to a fact whose evidence time is unknown — is refused by `memory-write` and can be queued with `memory-propose`; each target holds one pending proposal, and approval asks to confirm a target that changed after queuing. |
 | **v5 — retrieval eval** | A deterministic, LLM-free **scorer regression suite** (LongMemEval-style fixtures) that locks the scorer's behavior against a hand-authored corpus in CI — a guardrail against scorer regressions, *not* a held-out recall benchmark — with zero runtime footprint. Retrieval is also measured outside CI; see [Retrieval & runtime numbers](#retrieval--runtime-numbers). |
 
+### 0.24 highlights
+
+- **Source anchors (0.24.0).** A memory can carry optional `evidence` anchors, `<tool>:<sessionId>#L<start>-L<end>` (or `#L<line>`), pointing at the lines of the synced session it was written from. They are separate from `sourceSessions`, which stays the digest receipt. The read-only `memory-evidence --id <memoryId> [--json]` prints each anchor's numbered lines, and recall hits with anchors carry that command. Anchors are line numbers, so a session synced again can shift them a few lines.
+- **No guessing from titles (0.24.1).** When the primer lists project facts and procedures by title only, it ends with one line telling the agent to recall an entry by its title before relying on it. The line counts against the primer's size ceiling.
+- **Denser digests, hard rules routed to core (0.24.1).** The digest settles each memory's type and scope first, then keeps one dense entry per topic; `update` and `merge` never cross type or scope. A rule every change must obey (a security or redaction format, an API/CLI contract, an architecture red line, a release or test gate) is proposed as project `core` for human review instead of being stored as a `semantic` fact; once approved, the primer shows it in full.
+
 ### 0.23.1 highlights
 
 - **Retrieval.** Query words are weighted by IDF over the entries being ranked, with a mild length norm (BM25-style, without term frequency). Exact code symbols in the query (`camelCase`, `snake_case`, paths and file names, error names and codes, `backtick` quotes) add a small bonus, and Chinese is matched by adjacent-character pairs in memory, Q&A and entity recall alike.
@@ -127,7 +133,7 @@ asks after every such turn). Set `MEMARIUM_RETRO_HOOK=0` in the agent's environm
 assessment off; the SessionStart primer keeps working.
 
 **Underlying `bin/memarium-plugin.js` subcommands** (the skills call these; pure I/O, no LLM):
-`memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`.
+`memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `memory-evidence` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`.
 
 ### Install
 
@@ -222,6 +228,12 @@ Start with the [contributor / agent guide](./CLAUDE.md). PRs welcome. Open an is
 | **v4 — 自进化门禁** | **"memory-PR"** 流程:长期 `core` / `procedural` / pinned 记忆不能直接写 —— agent 必须 `memory-propose`;人用 `memory-diff` 审、用 `memory-approve` 落库(或 `memory-reject`)。一条坏 summary 无法静默污染长期行为。改变一条现行事实的内容(用 `supersedes`,或改写同一 id)时,只有引用了原事实没有的会话、且该会话晚于原事实的全部证据,才能直接生效:观察时间取自会话索引,不用 `validFrom`、写入日期或会话 ID。更早或无法核实的改动(包括原事实证据时间未知的情况)会被 `memory-write` 拒绝,可用 `memory-propose` 排队待审;每个目标只保留一份待审提案,目标在排队后有变化时,批准需要确认当前版本。 |
 | **v5 — 召回评估** | 确定性、不调 LLM 的 **scorer 回归套件**(LongMemEval 风格的 fixture),在 CI 里把 scorer 行为锁在一组手写语料上 —— 是防 scorer 回归的护栏,**不是** held-out 召回基准,零运行时开销。检索效果另在 CI 之外实测,见[检索与运行实测](#检索与运行实测)。 |
 
+### 0.24 功能亮点
+
+- **原始证据回链(0.24.0)。** 记忆可以带可选的 `evidence` 锚点 `<tool>:<sessionId>#L<start>-L<end>`(或 `#L<line>`),指向写出它的那段已同步会话的行。锚点和 `sourceSessions` 分开,后者仍是 digest 的消化回执。只读子命令 `memory-evidence --id <memoryId> [--json]` 打印每个锚点对应的带行号原文,带锚点的 recall 命中也会附上这条命令。锚点是行号,会话再次同步后可能偏移几行。
+- **不靠标题猜规则(0.24.1)。** primer 只列项目事实和流程的标题时,末尾加一行提示:任务涉及某条标题,先按标题 recall 读正文再动手。这一行计入 primer 的字符上限。
+- **digest 更紧凑,硬规则走 core(0.24.1)。** digest 先定每条记忆的类型和 scope,再按主题合成一条高密度条目;`update` / `merge` 不跨类型、不跨 scope。改代码时必须遵守的项目规则(安全/脱敏格式、API/CLI 契约、架构红线、发布/测试硬规则)以项目 `core` 提交人工审批,不再写成 `semantic` 事实;审批通过后 primer 全文展示。
+
 ### 0.23.1 功能亮点
 
 - **检索。** 查询词按参与排序的条目计算 IDF 加权,再加温和的长度归一(类似 BM25,但不计词频)。查询里的精确代码符号(`camelCase`、`snake_case`、路径和文件名、错误名和错误码、反引号引用)额外加一点分;memory、Q&A、entity 三处召回都按相邻两字匹配中文。
@@ -281,7 +293,7 @@ sed 原地修改、Python inline/heredoc 写入)。它不是通用 shell 副作�
 SessionStart primer 不受影响。
 
 **底层 `bin/memarium-plugin.js` 子命令**(skills 调用;纯 I/O,不调 LLM):
-`memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`。
+`memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `memory-evidence` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`。
 
 ### 安装
 
