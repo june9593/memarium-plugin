@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadSessionTimes } from "../memory/evidence-time.js";
-import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
-import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
+import { resolveProjectFromCwd, resolveProjectFromCwdWithIndex } from "../_shared/project-resolve.js";
+import { loadIndex } from "../_shared/index-store.js";
+import { resolveMemoryView, resolveEntryAbsPath, type MemoryView } from "../memory/source-resolver.js";
 import { scoreMemories, isArchived, usedIds, type ScoredMemory } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
 import { framedJson } from "../spool/writer.js";
@@ -11,7 +13,7 @@ import { framedJson } from "../spool/writer.js";
 import { runColdPass, renderColdHints, isContentHit, type ColdStorageHit } from "../memory/cold-pass.js";
 import type { MemoryEntry, MemoryType } from "../memory/types.js";
 
-export interface MemoryQueryOptions { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean; }
+export interface MemoryQueryOptions { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean; input?: string; }
 
 export type { ColdStorageHit };
 
@@ -54,12 +56,47 @@ const DEDUP_DECIDE = "Pick one for the item you are about to write. store: none 
   "update and merge keep the entry's sourceSessions and add the session that shows the change. " +
   "skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
 
+export type DedupCandidate = Pick<MemoryEntry, "id" | "type" | "scope" | "title" | "summary" | "status"> & { path: string | null };
+
 export interface DedupCheckResult {
   project: string | null;
   query: string;
-  candidates: Array<Pick<MemoryEntry, "id" | "type" | "scope" | "title" | "summary" | "status"> & { path: string | null }>;
+  candidates: DedupCandidate[];
   decide: string;
   note?: string;
+}
+
+/** `--dedup-check --input`: results in input order (an item with an `id` is
+ *  named by it, one without by its `query`); items past the size budget are
+ *  named in `unchecked` (id, or `#<index>`) for another call. */
+export interface DedupBatchResult {
+  project: string | null;
+  results: Array<{ id?: string; query?: string; type?: MemoryType; candidates: DedupCandidate[]; note?: string }>;
+  unchecked?: string[];
+  decide: string;
+  note?: string;
+}
+
+/** A batch prints at most this many UTF-8 bytes (so as many characters at
+ *  most): Claude Code cuts Bash output near 30,000 characters, which would drop
+ *  the closing frame. */
+const BATCH_CHAR_BUDGET = 24_000;
+/** Batch candidates' summaries are cut to this many characters. */
+const BATCH_SUMMARY_MAX = 200;
+const clipSummary = (s: string) => { const cp = Array.from(s); return cp.length > BATCH_SUMMARY_MAX ? cp.slice(0, BATCH_SUMMARY_MAX).join("") + "…" : s; };
+
+const UNSCOPED_NOTE = "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>";
+
+/** The DEDUP_TOP_N current entries most like `query`, most shared words first;
+ *  see memoryDedupCheckCmd. Shared by the single and batch forms. */
+function dedupCandidates(view: MemoryView, project: string | null, query: string, type: MemoryType | null, now: string): DedupCandidate[] {
+  const shared = (s: ScoredMemory) => Number(/keyword×(\d+)/.exec(s.whyRecalled)?.[1] ?? 0);
+  return scoreMemories(Object.values(view.entries), { project, text: query, type, now })
+    .filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic")
+      && (project !== null || s.entry.scope === "global" || s.entry.scope === "user"))
+    .sort((a, b) => shared(b) - shared(a) || b.score - a.score)
+    .slice(0, DEDUP_TOP_N)
+    .map(({ entry: e }) => ({ id: e.id, type: e.type, scope: e.scope, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view, e.id) }));
 }
 
 /** Before a write: the current entries most like `--q` (its title and summary),
@@ -72,17 +109,54 @@ export async function memoryDedupCheckCmd(opts: MemoryQueryOptions): Promise<Ded
   const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
   const view = resolveMemoryView(cfg.repoPath);
   const query = (opts.q ?? "").trim();
-  const type = isType(opts.type);
-  const shared = (s: ScoredMemory) => Number(/keyword×(\d+)/.exec(s.whyRecalled)?.[1] ?? 0);
-  const candidates = scoreMemories(Object.values(view.entries), { project, text: query, type, now: new Date().toISOString().slice(0, 10) })
-    .filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic")
-      && (project !== null || s.entry.scope === "global" || s.entry.scope === "user"))
-    .sort((a, b) => shared(b) - shared(a) || b.score - a.score)
-    .slice(0, DEDUP_TOP_N)
-    .map(({ entry: e }) => ({ id: e.id, type: e.type, scope: e.scope, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view, e.id) }));
+  const candidates = dedupCandidates(view, project, query, isType(opts.type), new Date().toISOString().slice(0, 10));
   const note = !query ? "pass --q with the new item's title and summary"
-    : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : undefined;
+    : project === null ? UNSCOPED_NOTE : undefined;
   const result: DedupCheckResult = { project, query, candidates, decide: DEDUP_DECIDE, ...(note ? { note } : {}) };
+  process.stdout.write(framedJson("recall", result));
+  return result;
+}
+
+/** The input file of `--dedup-check --input`: a JSON array of `{ id?, q, type? }`,
+ *  or `{ items: [...] }`. `id` is echoed back; `type` falls back to --type. */
+function readDedupItems(path: string): Array<{ id?: string; q: string; type?: string }> {
+  let parsed: unknown;
+  try { parsed = JSON.parse(readFileSync(path, "utf8")); }
+  catch (e) { throw new Error(`memory-query: --input ${path} is not readable JSON (${e instanceof Error ? e.message : String(e)})`); }
+  const list = Array.isArray(parsed) ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { items?: unknown }).items) ? (parsed as { items: unknown[] }).items
+    : null;
+  if (!list) throw new Error("memory-query: --input must hold a JSON array of { id?, q, type? } or { items: [...] }");
+  return list.map((it, i) => {
+    const o = it !== null && typeof it === "object" ? it as { id?: unknown; q?: unknown; type?: unknown } : {};
+    if (typeof o.q !== "string") throw new Error(`memory-query: --input item ${i} needs a string q`);
+    return { ...(typeof o.id === "string" ? { id: o.id } : {}), q: o.q, ...(typeof o.type === "string" ? { type: o.type } : {}) };
+  });
+}
+
+/** `--dedup-check --input`: the single check for every item, over one load of
+ *  the memory view, printed as one framed JSON object. Records no usage. */
+export async function memoryDedupBatchCmd(opts: MemoryQueryOptions & { input: string }): Promise<DedupBatchResult> {
+  const items = readDedupItems(opts.input);
+  const cfg = readPluginConfig();
+  const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
+  const view = resolveMemoryView(cfg.repoPath);
+  const now = new Date().toISOString().slice(0, 10);
+  const tail = { decide: DEDUP_DECIDE, ...(project === null ? { note: UNSCOPED_NOTE } : {}) };
+  // Whole results in input order while they fit, with room kept to name every item as unchecked.
+  let room = BATCH_CHAR_BUDGET - Buffer.byteLength(framedJson("recall", { project, results: [], unchecked: items.map((it, i) => it.id ?? `#${i}`), ...tail }));
+  const results: DedupBatchResult["results"] = [], unchecked: string[] = [];
+  for (const [i, it] of items.entries()) {
+    const query = it.q.trim();
+    const type = isType(it.type ?? opts.type);
+    const r = { ...(it.id !== undefined ? { id: it.id } : { query }), ...(type ? { type } : {}),
+      candidates: dedupCandidates(view, project, query, type, now).map((c) => ({ ...c, summary: clipSummary(c.summary) })),
+      ...(query ? {} : { note: "pass q with the new item's title and summary" }) };
+    const size = Buffer.byteLength(JSON.stringify(r)) + 1;
+    if (unchecked.length > 0 || size > room) { unchecked.push(it.id ?? `#${i}`); continue; }
+    results.push(r); room -= size;
+  }
+  const result: DedupBatchResult = { project, results, ...(unchecked.length > 0 ? { unchecked } : {}), ...tail };
   process.stdout.write(framedJson("recall", result));
   return result;
 }
@@ -96,7 +170,9 @@ const BUMP_TOP_N = 5;
 export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQueryResult> {
   const cfg = readPluginConfig();
   const cwd = opts.cwd ?? process.cwd();
-  const project = opts.project?.trim() || resolveProjectFromCwd(cwd, cfg.repoPath);
+  const named = opts.project?.trim();
+  const spool = named ? undefined : loadIndex(cfg.repoPath); // parsed once: project + session times
+  const project = named || resolveProjectFromCwdWithIndex(cwd, spool!.entries);
   // Merge local + aggregated-overlay memory (P0b) so recall sees sibling-device
   // memory. Read-only; writes stay local; pending proposals (outside the repo)
   // are excluded for free; superseded kept (conflicts block needs them).
@@ -111,7 +187,7 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   const usage = loadUsage(cfg.repoPath);
   overlayUsage(entries, usage);
 
-  const sessionTimes = loadSessionTimes(cfg.repoPath);
+  const sessionTimes = loadSessionTimes(cfg.repoPath, { localIndex: spool });
   const scoreQuery = {
     project, text: opts.q ?? "", type: isType(opts.type), now, sessionTimes,
   };

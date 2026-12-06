@@ -1,6 +1,8 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadSessionTimes } from "../memory/evidence-time.js";
-import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
+import { resolveProjectFromCwdWithIndex } from "../_shared/project-resolve.js";
+import { loadIndex } from "../_shared/index-store.js";
+import type { IndexFile } from "../_shared/types.js";
 import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
 import { scoreMemories, usedIds } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
@@ -106,8 +108,10 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
 
   let projectFilter: string | null = opts.project?.trim() || null;
   let cwdUnresolved = false;
+  let spool: IndexFile | undefined; // parsed once: project + session times
   if (!projectFilter && !opts.all && opts.cwd) {
-    projectFilter = resolveProjectFromCwd(opts.cwd, cfg.repoPath);
+    spool = loadIndex(cfg.repoPath);
+    projectFilter = resolveProjectFromCwdWithIndex(opts.cwd, spool.entries);
     if (!projectFilter) cwdUnresolved = true;
   }
 
@@ -121,7 +125,7 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
   overlayUsage(entries, loadUsage(cfg.repoPath));
 
   const query = (opts.q ?? "").trim();
-  const sessionTimes = loadSessionTimes(cfg.repoPath);
+  const sessionTimes = loadSessionTimes(cfg.repoPath, { localIndex: spool });
   const scoreQuery = { project: projectFilter, text: query, type: null, now, sessionTimes };
   const scored = scoreMemories(entries, scoreQuery);
 

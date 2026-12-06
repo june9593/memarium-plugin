@@ -21,6 +21,13 @@ function readPackageVersion(): string {
   return "0.0.0-unknown";
 }
 
+/** A non-negative whole-number option value. */
+const count = (value: string): number => {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`expected a whole number ≥ 0, got "${value}"`);
+  return n;
+};
+
 /** Repeatable option: `--id a --id b` → ["a", "b"]. */
 const collect = (value: string, previous?: string[]): string[] => [...(previous ?? []), value];
 
@@ -68,9 +75,11 @@ export async function run(argv: string[]) {
     .description("Emit the JSON payload of new sessions for the /memarium skill to digest.")
     .option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())")
     .option("--project <slug>", "force a specific project slug")
-    .action(async (opts: { cwd?: string; project?: string }) => {
+    .option("--limit <n>", "at most n new sessions, oldest first (default 50; 0 = all)", count)
+    .option("--all", "every new session (same as --limit 0)")
+    .action(async (opts: { cwd?: string; project?: string; limit?: number; all?: boolean }) => {
       const { prepareCmd } = await import("./commands/prepare.js");
-      await prepareCmd({ cwd: opts.cwd, project: opts.project });
+      await prepareCmd({ cwd: opts.cwd, project: opts.project, limit: opts.all ? 0 : opts.limit });
     });
 
   program.command("finalize")
@@ -113,15 +122,19 @@ export async function run(argv: string[]) {
 
   program
     .command("memory-query")
-    .description("Load typed memory for the cwd's project and emit layered context (Core/Procedures/Semantic/Episodes/Conflicts) + primer.")
+    .description("Load typed memory for the cwd's project and emit layered context (Core/Procedures/Semantic/Episodes/Conflicts).")
     .option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())")
     .option("--project <slug>", "use this project instead of resolving one from --cwd")
     .option("--type <type>", "filter by memory type")
     .option("--q <text>", "free-text query")
     .option("--dedup-check", "before a write: the 5 current entries most like --q (episodic only with --type episodic) and the store/update/merge/skip choice; records no usage")
-    .action(async (opts: { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean }) => {
-      const { memoryQueryCmd, memoryDedupCheckCmd } = await import("./commands/memory-query.js");
-      await (opts.dedupCheck ? memoryDedupCheckCmd(opts) : memoryQueryCmd(opts));
+    .option("--input <path>", "with --dedup-check: a JSON array of { id?, q, type? } (or { items: [...] }), each checked like --q, in one run")
+    .action(async (opts: { cwd?: string; project?: string; type?: string; q?: string; dedupCheck?: boolean; input?: string }) => {
+      const { memoryQueryCmd, memoryDedupCheckCmd, memoryDedupBatchCmd } = await import("./commands/memory-query.js");
+      if (opts.input !== undefined && !opts.dedupCheck) throw new Error("memory-query: --input goes with --dedup-check");
+      if (opts.input !== undefined && opts.q !== undefined) throw new Error("memory-query: pass --q or --input, not both");
+      await (!opts.dedupCheck ? memoryQueryCmd(opts)
+        : opts.input !== undefined ? memoryDedupBatchCmd({ ...opts, input: opts.input }) : memoryDedupCheckCmd(opts));
     });
 
   program
@@ -201,9 +214,10 @@ export async function run(argv: string[]) {
     .option("--cwd <path>", "scope findings to the project at this path (+ global/user); default: lint the whole store")
     .option("--json", "emit the structured LintReport JSON instead of a human report")
     .option("--fix", "queue a review proposal (status→superseded) for each expired entry — goes through memory-diff/approve, never a direct write")
-    .action(async (o: { cwd?: string; json?: boolean; fix?: boolean }) => {
+    .option("--top <n>", "list at most n issues and n suggestions (default 50; 0 = all); counts and --fix cover every finding", count)
+    .action(async (o: { cwd?: string; json?: boolean; fix?: boolean; top?: number }) => {
       const { memoryLintCmd } = await import("./commands/memory-lint.js");
-      await memoryLintCmd({ cwd: o.cwd, json: o.json, fix: o.fix });
+      await memoryLintCmd({ cwd: o.cwd, json: o.json, fix: o.fix, top: o.top });
     });
 
   program.command("memory-archive")

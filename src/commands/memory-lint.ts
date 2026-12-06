@@ -14,7 +14,10 @@ import { writeProposal, flatTargetKey, type MemoryProposal } from "../memory/pro
 import { combinedVersion, loadFactState, rowVersions } from "../memory/evidence-time.js";
 import { targetKey, deriveAction, canonicalMemoryPath } from "../memory/gate.js";
 
-export interface MemoryLintOptions { cwd?: string; json?: boolean; fix?: boolean; }
+export interface MemoryLintOptions { cwd?: string; json?: boolean; fix?: boolean; top?: number; }
+
+/** Findings listed per kind (issues, suggestions) unless --top says otherwise; 0 = all. */
+export const DEFAULT_LINT_TOP = 50;
 
 /** Recover a memory's body (the prose after the `# title` heading) from its md,
  *  so a --fix proposal preserves content and only flips status. */
@@ -125,10 +128,18 @@ export async function memoryLintCmd(opts: MemoryLintOptions): Promise<void> {
   // --fix queues review proposals (status→superseded) for expired entries; it
   // does NOT touch the repo — the human still approves via memory-diff/approve.
   const fixed = opts.fix ? proposeStalenessFixes(cfg.repoPath, m.index, report, now) : [];
+  // Only the listing is cut: counts and --fix cover every finding.
+  const top = opts.top ?? DEFAULT_LINT_TOP;
+  const cut = <T>(fs: T[]) => (top > 0 ? fs.slice(0, top) : fs);
+  const shown: LintReport = { ...report, issues: cut(report.issues), suggestions: cut(report.suggestions) };
+  const truncated = { issues: report.issues.length - shown.issues.length, suggestions: report.suggestions.length - shown.suggestions.length };
   if (opts.json) {
-    process.stdout.write(JSON.stringify(opts.fix ? { ...report, fixesProposed: fixed } : report, null, 2) + "\n");
+    process.stdout.write(JSON.stringify({ ...shown, truncated, ...(opts.fix ? { fixesProposed: fixed } : {}) }, null, 2) + "\n");
   } else {
-    let out = humanReport(report);
+    let out = humanReport(shown);
+    if (truncated.issues + truncated.suggestions > 0) {
+      out += `\n…${truncated.issues} more issue(s) and ${truncated.suggestions} more suggestion(s) not listed (--top 0 lists all).\n`;
+    }
     if (opts.fix) {
       out += fixed.length
         ? `\n${fixed.length} staleness fix(es) queued as proposals — review with \`memory-diff\` then \`memory-approve\`:\n` +

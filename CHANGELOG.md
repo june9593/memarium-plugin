@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.25.0 — 2026-12-06
+
+Measured on synthetic isolated stores (L = 2,000 memories plus a cross-device
+overlay and 10,000 indexed sessions; S = 200 memories):
+
+| | 0.24.2 | 0.25.0 |
+|---|---|---|
+| `memory-primer` / SessionStart hook, L | 167 / 182 ms | 117 / 131 ms |
+| `recall --q`, L | 212 ms | 140 ms |
+| dedup check of 20 facts, S / L | 20 calls, 1.1 / 1.8 s | 2 calls, 0.13 / 0.41 s |
+| `prepare` output, L (200 new sessions) | 263 KB | 70 KB |
+| `memory-lint --json` output, L | 125 KB | 65 KB |
+
+### Faster session lookups on the read paths
+
+- Matching a cited session id by prefix (a short id, or a stored id that is a
+  prefix of the cited one) uses a sorted index of session ids, built on the
+  first lookup after a new session is added, instead of scanning every session.
+  Lookups return the same sessions in the same order as before.
+- `memory-primer`, `recall` and `memory-query` parse the spool index once for
+  both project resolution and session times.
+
+### Batch duplicate checks
+
+- `memory-query --dedup-check --input <file>` checks a list of items, a JSON
+  array of `{ id?, q, type? }` or `{ items: [...] }`, in one run over one load
+  of the memory view. Each item gets the same candidates as its own
+  `--dedup-check --q` (with `scope`), with summaries cut to 200 characters; an
+  item with an `id` is named by it. Output stays under 24,000 bytes so a Bash
+  tool never cuts its closing frame: items that do not fit are listed in
+  `unchecked` for another call. The single `--dedup-check --q` is unchanged.
+- The digest skill checks a round's facts in one call (at most 20 items) and
+  writes only once every item has a result; the context skill runs its four
+  read-only queries in one Bash call.
+
+### Bounded `prepare` and `memory-lint` output
+
+- `prepare` returns the oldest 50 new sessions by default (`--limit <n>`;
+  `--limit 0` or `--all` for every one), oldest first because a later session
+  can change an earlier one's fact. `meta.totalNewSessions` and `meta.truncated`
+  give the backlog; the next window follows once these are digested or
+  skip-ledgered. With a project filter, `existingEpisodes` lists that project's
+  episodic ids only. Global-mode readers report `meta.truncated`, and the
+  summary names the sessions still to digest.
+- `memory-lint` lists the first 50 issues and suggestions by default (`--top
+  <n>`; `--top 0` for all), in both JSON and text. `counts` stays complete,
+  `truncated` says what was left out, and `--fix` still queues every expired
+  entry.
+
 ## 0.24.2 — 2026-12-06
 
 ### Retro dedup reads the five closest entries, not the whole store
