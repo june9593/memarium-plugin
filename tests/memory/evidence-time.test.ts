@@ -9,6 +9,7 @@ import {
 import { scoreMemories } from "../../src/memory/score.js";
 import { renderPrimer } from "../../src/memory/primer.js";
 import type { MemoryEntry } from "../../src/memory/types.js";
+import { SESSION_ID_PREFIX_MIN } from "../../src/memory/known-sessions.js";
 
 // Neutral session ids: nothing in them says when they happened.
 const OCT = "5b1e0c2a-0d4e-4a7e-9c0d-6f3a1b2c0001";
@@ -364,5 +365,76 @@ describe("copies of one session: a fact's bound vs. a candidate's proof", () => 
     const bad = repoWith({ [`claude:${NOV}`]: row(NOV, "garbage") }, { [`claude:${NOV}`]: row(NOV, AT[DEC]!), [`claude:${OCT}`]: row(OCT, AT[OCT]!) });
     expect(checkTimeOrder([{ entry: change, body: "七天" }], state([], loadSessionTimes(bad.repo, { nowMs: NOW, overlayRoot: bad.overlay }), [fact]))[0])
       .toMatchObject({ order: "no-new-evidence", blocked: true });
+  });
+});
+
+describe("prefix lookup index", () => {
+  type Row = { key: string };
+  /** candidates() as it was before the index: a scan of every stored sessionId. */
+  function scanCandidates(t: SessionTimes, id: string): string[] {
+    const byId = (t as any).byId as Map<string, Row[]>, byShort = (t as any).byShort as Map<string, Row[]>;
+    let rows = byId.get(id) ?? [];
+    if (rows.length === 0) {
+      const found = new Set<Row>(byShort.get(id) ?? []);
+      if (id.length >= SESSION_ID_PREFIX_MIN) {
+        for (const [sid, list] of byId) {
+          if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) for (const r of list) found.add(r);
+        }
+      }
+      rows = [...found];
+    }
+    return rows.map((r) => r.key);
+  }
+  const keys = (t: SessionTimes, id: string) => ((t as any).candidates(id) as Row[]).map((r) => r.key);
+  const add = (t: SessionTimes, id: string, o: { tool?: string; shortId?: string | null; project?: string | null; origin?: "local" | "aggregated" } = {}) =>
+    t.add({ key: `${o.tool ?? "claude"}:${id}`, sessionId: id, shortId: o.shortId ?? null, project: o.project === undefined ? "p" : o.project, at: NOW }, o.origin);
+
+  it("resolves exact, short, both prefix directions and project-disambiguated ids", () => {
+    const t = new SessionTimes();
+    add(t, "abcdef12-0000-4000-8000-000000000001", { project: "p" });
+    add(t, "abcdef12-0000-4000-8000-000000000002", { project: "q" });
+    add(t, "019f0000-1111-7000-8000-0000aaaabbbb", { tool: "codex", shortId: "aaaabbbb" });
+    add(t, "c0ffee42", { project: "p" }); // a legacy short sessionId
+    expect(t.resolve("abcdef12-0000-4000-8000-000000000001", null)?.key).toBe("claude:abcdef12-0000-4000-8000-000000000001");
+    expect(t.resolve("aaaabbbb", null)?.key).toBe("codex:019f0000-1111-7000-8000-0000aaaabbbb");   // recorded shortId
+    expect(t.resolve("019f0000-1111", null)?.key).toBe("codex:019f0000-1111-7000-8000-0000aaaabbbb"); // cited id is a prefix
+    expect(t.resolve("c0ffee42-9999-4000-8000-000000000003", null)?.key).toBe("claude:c0ffee42");    // stored id is a prefix
+    expect(t.resolve("abcdef12", null)).toBeNull();                                                   // two sessions match
+    expect(t.resolve("abcdef12", "q")?.key).toBe("claude:abcdef12-0000-4000-8000-000000000002");      // the project picks one
+    expect(t.resolve("abcdef1", null)).toBeNull();                                                    // below the prefix minimum
+    const before = t.scans;
+    t.resolve("abcdef12", "p"); t.resolve("abcdef1", null);
+    expect(t.scans).toBe(before); // memoized ids and ids below the minimum do not count again
+  });
+
+  it("returns what a scan of every session returns, in the same order, as rows keep arriving", () => {
+    let seed = 20261206;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)]!;
+    const hex = (n: number) => Array.from({ length: n }, () => pick("0123456789abcdef".split(""))).join("");
+    const stems = ["aaaa1111", "aaaa1112", "aaaa111", "bbbb2222", hex(8), hex(8)];
+    const t = new SessionTimes();
+    const ids: string[] = [];
+    let queries = 0;
+    for (let phase = 0; phase < 4; phase++) {
+      for (let i = 0; i < 80; i++) {
+        const stem = pick(stems);
+        const id = pick([`${stem}-${hex(4)}-${hex(4)}`, stem, `${stem}${hex(2)}`, `${stem}-${hex(4)}`, hex(3)]);
+        ids.push(id);
+        add(t, id, { tool: pick(["claude", "claude", "codex", "copilot"]), shortId: pick([null, id.slice(0, 8), id.slice(-8), hex(8)]),
+          project: pick(["p", "q", null]), origin: pick(["local", "aggregated"] as const) });
+      }
+      const probes = [...ids, ...ids.map((id) => id.slice(0, 8)), ...ids.map((id) => id.slice(0, 10)), ...ids.map((id) => `${id}-x`),
+        ...ids.map((id) => id.slice(0, 7)), ...stems, hex(12), hex(8), "aaaa1111-"];
+      for (const id of probes) {
+        queries++;
+        expect(keys(t, id)).toEqual(scanCandidates(t, id));
+        for (const project of [null, "p", "q"]) {
+          const rows = scanCandidates(t, id).filter((k) => project === null || (t as any).byKey.get(k).project === project);
+          expect(t.resolve(id, project)?.key ?? null).toBe(rows.length === 1 ? rows[0] : null);
+        }
+      }
+    }
+    expect(queries).toBeGreaterThan(1500);
   });
 });

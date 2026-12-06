@@ -15,7 +15,10 @@ export interface PreparePayload {
   project: string | null;
   /** Sessions in the raw index that aren't yet digested (no episodic memory
    *  references them) and aren't skip-ledgered, that survive isRealProjectPath.
-   *  Sorted by endedAt ascending. */
+   *  Sorted by endedAt ascending; with a limit, the oldest `limit` of them —
+   *  the order a digest must take them in, since a later session can change
+   *  an earlier one's fact. The next window follows once these are digested
+   *  or skip-ledgered. */
   newSessions: PreparedSession[];
   /** Existing episodic memory ids grouped by project, so the skill avoids
    *  writing a duplicate episodic for an already-digested thread. */
@@ -32,7 +35,12 @@ export interface PreparePayload {
     sessionsFilteredByProject: number;
     sessionsFilteredAsPseudoProject: number;
     sessionsFilteredAsMemariumMeta: number;
+    /** Sessions in `newSessions`. */
     newSessionsCount: number;
+    /** Every new session found, before the limit. */
+    totalNewSessions: number;
+    /** New sessions left out by the limit (totalNewSessions - newSessionsCount). */
+    truncated: number;
   };
 }
 
@@ -63,7 +71,13 @@ export interface PrepareOptions {
    *  index lookup). Mutually exclusive with `project`; the skill uses this
    *  to support "auto-detect from where Claude was launched". */
   cwd?: string;
+  /** Most new sessions to return, oldest first (default DEFAULT_PREPARE_LIMIT;
+   *  0 = all). */
+  limit?: number;
 }
+
+/** Default window: enough for one digest round without flooding the context. */
+export const DEFAULT_PREPARE_LIMIT = 50;
 
 /**
  * Build the JSON payload that the in-session Claude reads via the
@@ -111,6 +125,8 @@ export function buildPreparePayload(opts: PrepareOptions = {}): PreparePayload {
     sessionsFilteredAsPseudoProject: 0,
     sessionsFilteredAsMemariumMeta: 0,
     newSessionsCount: 0,
+    totalNewSessions: 0,
+    truncated: 0,
   };
   const newSessions: PreparedSession[] = [];
   const filteredMetaSessions: string[] = [];
@@ -160,7 +176,11 @@ export function buildPreparePayload(opts: PrepareOptions = {}): PreparePayload {
     });
   }
   newSessions.sort((a, b) => (a.endedAt < b.endedAt ? -1 : a.endedAt > b.endedAt ? 1 : 0));
-  meta.newSessionsCount = newSessions.length;
+  const limit = opts.limit ?? DEFAULT_PREPARE_LIMIT;
+  const window = limit > 0 ? newSessions.slice(0, limit) : newSessions;
+  meta.totalNewSessions = newSessions.length;
+  meta.newSessionsCount = window.length;
+  meta.truncated = newSessions.length - window.length;
 
   // existing episodic memory ids grouped by project (dedup hint for the skill)
   const existingEpisodes: Record<string, string[]> = {};
@@ -171,6 +191,7 @@ export function buildPreparePayload(opts: PrepareOptions = {}): PreparePayload {
     // Only surface ACTIVE episodics as reuse candidates. A superseded one must not
     // be resurrected; a PINNED one is gated, so reusing its id in the non-gated
     // memory-write batch would make isGatedChange reject the whole batch.
+    if (projectFilter && ep.project !== projectFilter) continue;
     if (ep.type === "episodic" && ep.status === "active" &&
         typeof ep.project === "string" && typeof ep.id === "string") {
       (existingEpisodes[ep.project] ??= []).push(ep.id);
@@ -180,7 +201,7 @@ export function buildPreparePayload(opts: PrepareOptions = {}): PreparePayload {
 
   return {
     project: projectFilter,
-    newSessions,
+    newSessions: window,
     existingEpisodes,
     filteredMetaSessions,
     meta,

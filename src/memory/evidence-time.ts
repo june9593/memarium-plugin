@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadIndex } from "../_shared/index-store.js";
+import type { IndexFile } from "../_shared/types.js";
 import { REPO_DATA_DIR } from "../_shared/repo-data-dir.js";
 import { assertNoSymlinkedComponent } from "../qa/path-guard.js";
 import { calendarDate, epochMs } from "./dates.js";
@@ -78,7 +79,10 @@ export class SessionTimes {
   private readonly byId = new Map<string, SessionRow[]>();
   private readonly byShort = new Map<string, SessionRow[]>();
   private readonly memo = new Map<string, SessionRow[]>();
-  /** Lookups that had to scan every session (exposed for tests). */
+  /** byId's keys sorted, their lengths and their insertion order; rebuilt on
+   *  the first prefix lookup after byId gains a key. */
+  private prefixIndex: { sorted: string[]; lengths: number[]; order: Map<string, number> } | null = null;
+  /** Lookups that fell back to prefix matching (exposed for tests). */
   scans = 0;
 
   add(row: SessionRow, origin: "local" | "aggregated" = "local"): void {
@@ -93,6 +97,7 @@ export class SessionTimes {
     }
     const r: SessionRow = { ...row, ...(origin === "local" ? { local: row.at } : { remote: row.at }) };
     this.byKey.set(r.key, r);
+    if (!this.byId.has(r.sessionId)) this.prefixIndex = null;
     push(this.byId, r.sessionId, r);
     if (r.shortId) push(this.byShort, r.shortId, r);
   }
@@ -110,14 +115,39 @@ export class SessionTimes {
       const found = new Set<SessionRow>(this.byShort.get(id) ?? []);
       if (id.length >= SESSION_ID_PREFIX_MIN) {
         this.scans++;
-        for (const [sid, list] of this.byId) {
-          if (sid.length >= SESSION_ID_PREFIX_MIN && (sid.startsWith(id) || id.startsWith(sid))) for (const r of list) found.add(r);
-        }
+        for (const sid of this.prefixRelated(id)) for (const r of this.byId.get(sid)!) found.add(r);
       }
       rows = [...found];
     }
     this.memo.set(id, rows);
     return rows;
+  }
+
+  /** Every sessionId of at least SESSION_ID_PREFIX_MIN chars that `id` is a
+   *  prefix of or that is a prefix of `id`, in byId's insertion order (the
+   *  order a scan of byId meets them). The first kind is one contiguous run
+   *  of the sorted keys, found by binary search; the second takes one lookup
+   *  per stored key length shorter than `id`. */
+  private prefixRelated(id: string): string[] {
+    const ix = this.prefixIndex ??= this.buildPrefixIndex();
+    const out: string[] = [];
+    let lo = 0, hi = ix.sorted.length;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (ix.sorted[mid]! < id) lo = mid + 1; else hi = mid; }
+    for (let i = lo; i < ix.sorted.length && ix.sorted[i]!.startsWith(id); i++) out.push(ix.sorted[i]!);
+    for (const len of ix.lengths) {
+      if (len >= id.length) break;
+      if (this.byId.has(id.slice(0, len))) out.push(id.slice(0, len));
+    }
+    return out.sort((a, b) => ix.order.get(a)! - ix.order.get(b)!);
+  }
+
+  private buildPrefixIndex(): { sorted: string[]; lengths: number[]; order: Map<string, number> } {
+    const sorted: string[] = [], lengths = new Set<number>(), order = new Map<string, number>();
+    for (const sid of this.byId.keys()) {
+      order.set(sid, order.size);
+      if (sid.length >= SESSION_ID_PREFIX_MIN) { sorted.push(sid); lengths.add(sid.length); }
+    }
+    return { sorted: sorted.sort(), lengths: [...lengths].sort((a, b) => a - b), order };
   }
 
   /** The one session identity a cited id names for an entry of `project`
@@ -147,10 +177,11 @@ function readRows(read: () => unknown): Record<string, unknown> {
  *  key `${tool}:${sessionId}`); its time counts only when plausible — the
  *  extractors stamp epoch 0 when a transcript has no timestamps, and a time
  *  past tomorrow cannot be an observation. An absent or unreadable index
- *  contributes nothing. */
+ *  contributes nothing. `localIndex` is the spool index when the caller has
+ *  already parsed it. */
 export function loadSessionTimes(
   repoPath: string,
-  opts: { nowMs?: number; overlayRoot?: string | null } = {},
+  opts: { nowMs?: number; overlayRoot?: string | null; localIndex?: IndexFile } = {},
 ): SessionTimes {
   const nowMs = opts.nowMs ?? Date.now();
   const times = new SessionTimes();
@@ -168,7 +199,7 @@ export function loadSessionTimes(
       }, origin);
     }
   };
-  ingest(readRows(() => loadIndex(repoPath)), "local");
+  ingest(readRows(() => opts.localIndex ?? loadIndex(repoPath)), "local");
   const overlay = opts.overlayRoot === undefined ? aggregatedOverlayPath() : opts.overlayRoot;
   if (overlay && resolve(overlay) !== resolve(repoPath)) {
     const file = join(overlay, AGGREGATED_SESSION_INDEX_REL);

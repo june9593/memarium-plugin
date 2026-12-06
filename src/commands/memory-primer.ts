@@ -1,6 +1,7 @@
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { loadSessionTimes } from "../memory/evidence-time.js";
-import { resolveProjectFromCwd } from "../_shared/project-resolve.js";
+import { resolveProjectFromCwdWithIndex } from "../_shared/project-resolve.js";
+import { loadIndex } from "../_shared/index-store.js";
 import { resolveMemoryView } from "../memory/source-resolver.js";
 import { renderPrimer, HOOK_PRIMER_MAX_CHARS } from "../memory/primer.js";
 import { bodyLoader } from "../memory/body.js";
@@ -20,12 +21,13 @@ export async function memoryPrimerCmd(opts: MemoryPrimerOptions): Promise<void> 
   try {
     const cfg = readPluginConfig();
     const cwd = opts.cwd ?? process.cwd();
-    const project = resolveProjectFromCwd(cwd, cfg.repoPath);
+    const spool = loadIndex(cfg.repoPath); // parsed once: project + session times
+    const project = resolveProjectFromCwdWithIndex(cwd, spool.entries);
     if (!project) return;
     const view = resolveMemoryView(cfg.repoPath);
     const primer = renderPrimer(project, Object.values(view.entries), {
       compact: true, maxChars: HOOK_PRIMER_MAX_CHARS, coreBody: bodyLoader(view),
-      sessionTimes: loadSessionTimes(cfg.repoPath),
+      sessionTimes: loadSessionTimes(cfg.repoPath, { localIndex: spool }),
     });
     if (primer.trim()) process.stdout.write(primer);
   } catch {
