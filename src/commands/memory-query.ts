@@ -57,7 +57,7 @@ const DEDUP_DECIDE = "Pick one for the item you are about to write. store: none 
 export interface DedupCheckResult {
   project: string | null;
   query: string;
-  candidates: Array<Pick<MemoryEntry, "id" | "type" | "title" | "summary" | "status"> & { path: string | null }>;
+  candidates: Array<Pick<MemoryEntry, "id" | "type" | "scope" | "title" | "summary" | "status"> & { path: string | null }>;
   decide: string;
   note?: string;
 }
@@ -79,7 +79,7 @@ export async function memoryDedupCheckCmd(opts: MemoryQueryOptions): Promise<Ded
       && (project !== null || s.entry.scope === "global" || s.entry.scope === "user"))
     .sort((a, b) => shared(b) - shared(a) || b.score - a.score)
     .slice(0, DEDUP_TOP_N)
-    .map(({ entry: e }) => ({ id: e.id, type: e.type, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view, e.id) }));
+    .map(({ entry: e }) => ({ id: e.id, type: e.type, scope: e.scope, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view, e.id) }));
   const note = !query ? "pass --q with the new item's title and summary"
     : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : undefined;
   const result: DedupCheckResult = { project, query, candidates, decide: DEDUP_DECIDE, ...(note ? { note } : {}) };
@@ -124,10 +124,16 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   // guard it would still match the time-bounded rule and leak into every payload's
   // conflicts section (the R2 cold-storage valve is the ONLY archived read path).
   // Scoped like the other sections: global/user, plus the resolved project's own.
+  // Narrowed by --type like the other sections. With --q, the conflicts the
+  // query hits come first, in relevance order; the rest follow newest first.
   const inScope = (e: MemoryEntry) => e.scope === "global" || e.scope === "user" || (project !== null && e.scope === `project:${project}`);
+  const relevance = new Map<string, number>();
+  if ((opts.q ?? "").trim() !== "") scored.forEach((s, i) => { if (isContentHit(s)) relevance.set(s.entry.id, i); });
+  const rank = (e: MemoryEntry) => relevance.get(e.id) ?? Infinity;
   const conflicts = entries
-    .filter((e) => !isArchived(e) && inScope(e) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null))
-    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)))
+    .filter((e) => !isArchived(e) && inScope(e) && (scoreQuery.type === null || e.type === scoreQuery.type)
+      && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null))
+    .sort((a, b) => (rank(a) - rank(b) || 0) || String(b.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b.id)))
     .map((e) => queryHit(e, 0,
       e.status === "superseded" ? "superseded"
       : e.supersedes !== null ? "supersedes-other"

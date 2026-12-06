@@ -188,7 +188,8 @@ describe("memory-query --dedup-check", () => {
     const r = JSON.parse(out);
     expect(r.candidates.map((c: { id: string }) => c.id))
       .toEqual(["semantic/p/s1", "semantic/p/s2", "semantic/p/s3", "semantic/_global/g1", "semantic/p/s4"]);
-    expect(r.candidates[0]).toMatchObject({ type: "semantic", title: "s1", summary: Q, status: "active", path: join(repo, "memory/semantic/p/s1.md") });
+    expect(r.candidates[0]).toMatchObject({ type: "semantic", scope: "project:p", title: "s1", summary: Q, status: "active", path: join(repo, "memory/semantic/p/s1.md") });
+    expect(r.candidates.map((c: { scope: string }) => c.scope)).toEqual(["project:p", "project:p", "project:p", "global", "project:p"]);
     expect(r.decide).toMatch(/store:[\s\S]*update:[\s\S]*merge:[\s\S]*skip:/);
     expect(r.note).toBeUndefined();
     expect(existsSync(join(root, "mem", "usage"))).toBe(false);

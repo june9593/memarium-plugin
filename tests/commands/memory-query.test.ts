@@ -327,6 +327,32 @@ describe("memoryQueryCmd", () => {
     expect(await conflictIds("/work/unsynced")).toEqual(["semantic/_global/expiring"]);
   });
 
+  it("brings an 11th, older conflict back with --q or --type", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    const e = (id: string, type: string, extra: object) => ({ id, type, scope: "project:code-demo", project: "code-demo",
+      title: id, summary: "s", path: `memory/${id}.md`, status: "active", confidence: 0.9, importance: 3,
+      createdAt: "2026-06-01", updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [], sourceCommits: [],
+      sourceFiles: [], supersedes: null, entities: [], trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null, ...extra });
+    const recent = Array.from({ length: 10 }, (_, i) => e(`semantic/code-demo/old-${i}`, "semantic",
+      { status: "superseded", updatedAt: `2026-06-${String(10 + i)}` }));
+    const older = e("procedural/code-demo/rollback-window", "procedural",
+      { title: "staging rollback window", validTo: "2099-01-01", updatedAt: "2026-05-01" });
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1,
+      entries: Object.fromEntries([...recent, older].map((x) => [x.id, x])) }));
+    const conflictIds = async (opts: object) => {
+      stdout.length = 0;
+      await memoryQueryCmd({ cwd: "/work/code-demo", ...opts });
+      const p = JSON.parse(stdout.join(""));
+      return { ids: p.conflicts.map((x: any) => x.entry.id), truncated: p.meta.truncated.conflicts };
+    };
+    const all = await conflictIds({});
+    expect(all.ids).toHaveLength(10);
+    expect(all.ids).not.toContain(older.id);
+    expect(all.truncated).toBe(1);
+    expect((await conflictIds({ q: "rollback window" })).ids[0]).toBe(older.id);
+    expect((await conflictIds({ type: "procedural" })).ids).toEqual([older.id]);
+  });
+
   it("caps each section at 10, counts the rest in meta.truncated, and keeps entries to their reading fields", async () => {
     const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
     const entries = Object.fromEntries(Array.from({ length: 12 }, (_, i) => {
