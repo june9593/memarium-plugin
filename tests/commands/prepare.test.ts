@@ -99,6 +99,17 @@ describe("buildPreparePayload — consumed = episodic sourceSessions ∪ skip le
     expect(p.filteredMetaSessions).toEqual([uuid("s5")]); // full id, so P9 can skip-ledger it
   });
 
+  it("project mode lists only that project's episodic ids", async () => {
+    const memPath = join(repo, ".memarium/index.memory.json");
+    const mem = JSON.parse(readFileSync(memPath, "utf8"));
+    mem.entries["episodic/other/e9"] = memEntry({ id: "episodic/other/e9", type: "episodic", scope: "project:other", project: "other",
+      path: "memory/episodic/other/e9.md" });
+    writeFileSync(memPath, JSON.stringify(mem));
+    const { buildPreparePayload } = await import("../../src/commands/prepare.js");
+    expect(buildPreparePayload({ project: "code-demo" }).existingEpisodes).toEqual({ "code-demo": ["episodic/code-demo/e1"] });
+    expect(Object.keys(buildPreparePayload({}).existingEpisodes).sort()).toEqual(["code-demo", "other"]);
+  });
+
   /** Add `n` more new sessions (endedAt in February, so after s3/s4) with their .md. */
   function addBacklog(n: number) {
     const indexPath = join(repo, ".memarium/index.json");

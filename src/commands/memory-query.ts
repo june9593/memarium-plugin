@@ -66,13 +66,24 @@ export interface DedupCheckResult {
   note?: string;
 }
 
-/** `--dedup-check --input`: one result per item, in input order. */
+/** `--dedup-check --input`: results in input order (an item with an `id` is
+ *  named by it, one without by its `query`); items past the size budget are
+ *  named in `unchecked` (id, or `#<index>`) for another call. */
 export interface DedupBatchResult {
   project: string | null;
-  results: Array<{ id?: string; query: string; type?: MemoryType; candidates: DedupCandidate[]; note?: string }>;
+  results: Array<{ id?: string; query?: string; type?: MemoryType; candidates: DedupCandidate[]; note?: string }>;
+  unchecked?: string[];
   decide: string;
   note?: string;
 }
+
+/** A batch prints at most this many UTF-8 bytes (so as many characters at
+ *  most): Claude Code cuts Bash output near 30,000 characters, which would drop
+ *  the closing frame. */
+const BATCH_CHAR_BUDGET = 24_000;
+/** Batch candidates' summaries are cut to this many characters. */
+const BATCH_SUMMARY_MAX = 200;
+const clipSummary = (s: string) => { const cp = Array.from(s); return cp.length > BATCH_SUMMARY_MAX ? cp.slice(0, BATCH_SUMMARY_MAX).join("") + "…" : s; };
 
 const UNSCOPED_NOTE = "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>";
 
@@ -131,14 +142,21 @@ export async function memoryDedupBatchCmd(opts: MemoryQueryOptions & { input: st
   const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
   const view = resolveMemoryView(cfg.repoPath);
   const now = new Date().toISOString().slice(0, 10);
-  const results = items.map((it) => {
+  const tail = { decide: DEDUP_DECIDE, ...(project === null ? { note: UNSCOPED_NOTE } : {}) };
+  // Whole results in input order while they fit, with room kept to name every item as unchecked.
+  let room = BATCH_CHAR_BUDGET - Buffer.byteLength(framedJson("recall", { project, results: [], unchecked: items.map((it, i) => it.id ?? `#${i}`), ...tail }));
+  const results: DedupBatchResult["results"] = [], unchecked: string[] = [];
+  for (const [i, it] of items.entries()) {
     const query = it.q.trim();
     const type = isType(it.type ?? opts.type);
-    return { ...(it.id !== undefined ? { id: it.id } : {}), query, ...(type ? { type } : {}),
-      candidates: dedupCandidates(view, project, query, type, now),
+    const r = { ...(it.id !== undefined ? { id: it.id } : { query }), ...(type ? { type } : {}),
+      candidates: dedupCandidates(view, project, query, type, now).map((c) => ({ ...c, summary: clipSummary(c.summary) })),
       ...(query ? {} : { note: "pass q with the new item's title and summary" }) };
-  });
-  const result: DedupBatchResult = { project, results, decide: DEDUP_DECIDE, ...(project === null ? { note: UNSCOPED_NOTE } : {}) };
+    const size = Buffer.byteLength(JSON.stringify(r)) + 1;
+    if (unchecked.length > 0 || size > room) { unchecked.push(it.id ?? `#${i}`); continue; }
+    results.push(r); room -= size;
+  }
+  const result: DedupBatchResult = { project, results, ...(unchecked.length > 0 ? { unchecked } : {}), ...tail };
   process.stdout.write(framedJson("recall", result));
   return result;
 }
