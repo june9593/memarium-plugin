@@ -435,8 +435,8 @@ No memory format, writer, or digest behavior changed.
 ### Keep the SessionStart primer under Claude Code's hook limit
 
 - Claude Code saves hook output over 10,000 characters to a file and shows the
-  model only a short preview. The primer had no total size limit and could produce long output, so the startup context lost everything after
-  its first section unless the agent read the saved file.
+  model only a short preview. With no total size limit, a long primer could
+  lose everything after its first section unless the agent read the saved file.
 - The hook now renders a compact primer with a hard 8,000-character ceiling.
   Core rules load their full Markdown body from the tree each entry came from
   (local repo or aggregated overlay, resolved by index key and refused when the
@@ -445,7 +445,7 @@ No memory format, writer, or digest behavior changed.
   line is removed, so the author's own headings and indentation are kept, and
   the body is a separate Markdown block under the rule. Project facts and
   procedures are listed by title, and recall returns their summaries and the
-  paths to their bodies. 
+  paths to their bodies.
 - Under the ceiling, entries are admitted in priority order — core rules, then
   procedures, then facts — and an entry that does not fit is skipped without
   blocking later entries that do. A core rule falls back from its body to a
@@ -687,12 +687,10 @@ reporting the skill "not found" mid-session.
 
 ### Fix: a memory could be persisted with **no scope** (`scope: undefined`)
 
-Consider two illustrative `_global` memories (`semantic/_global/example-project-layout`,
-`semantic/_global/example-service-access`) carried
-`scope: null`. They still recalled, but `memory-archive`'s row-shape gate
-(`missingRewriteField`) counted them malformed and **skipped** them — the
-"skipped N malformed index row(s)" line — so their whole lifecycle silently
-stopped being maintained.
+Global memories with `scope: null` still recalled, but `memory-archive`'s
+row-shape gate (`missingRewriteField`) counted them as malformed and skipped
+lifecycle maintenance. `semantic/_global/example-project-layout` and
+`semantic/_global/example-service-access` are illustrative IDs.
 
 **Cause — the same class as #54.** `renderMemoryMarkdown` emitted the required
 identifier via `identLine("scope", String(entry.scope))`. `String(undefined)` is
@@ -730,8 +728,7 @@ through `identLine` bypassed **both** helpers.
 This closes the #54 class for the required identifier fields. No data migration
 ships here: an already-affected record is repaired the next time it is written
 through the shared normalizer (a `memory-write` / `memory-approve` update of the
-same id, or a `writeMemoryEntryFile` rewrite). The two records found in the wild
-were repaired by hand.
+same id, or a `writeMemoryEntryFile` rewrite).
 
 12 new tests (929 total, up from 917).
 
@@ -739,25 +736,22 @@ were repaired by hand.
 
 ### Fix: `stale-provenance` false positives across short/full session id forms
 
-`memory-archive` (which digest runs **automatically** with `--apply`) was about
-to wrongly archive multiple project memories — including core
-project facts like `semantic/…-memarium/example-product-layout` and
-`example-project-identity`.
+`memory-archive` (which digest runs **automatically** with `--apply`) could
+incorrectly archive long-lived project memories.
 
 **Cause.** The `stale-provenance` rule asks "are ALL of this memory's
 `sourceSessions` absent from the spool index?" and answered it with **exact set
 membership** — but the two sides never agreed on an id **form**. Memories written
-by older versions store 8-char **short** ids (`a1b2c3d4`); the spool index
+by older versions store 8-char **short** ids (e.g. `a1b2c3d4`); the spool index
 (`.memarium/index.json`) stores **full** sessionIds
-(`a1b2c3d4-1234-4000-8000-123456789abc`). A short id can never `.has()`-match a
+(e.g. `a1b2c3d4-1234-4000-8000-123456789abc`). A short id can never `.has()`-match a
 full one, so every legacy memory read as "evidence gone" while its raw session
 was still sitting right there in the spool.
 
 **Blast radius.** Archival is reversible (the `.md` + index row survive,
 `memory-unarchive` restores, and the R2 cold valve can resurface a hit), but the
 affected memories would have dropped out of `/memarium-context` and
-`/memarium-recall` silently and en masse — an unattended recall regression on
-exactly the oldest, most-established facts in a store.
+`/memarium-recall` silently, including some of the oldest, most-established facts in a store.
 
 **Fix.** Provenance matching is now **id-form tolerant** and lives in ONE shared
 matcher, `isKnownSession` / `isStaleProvenance` in `src/memory/known-sessions.ts`.
@@ -780,7 +774,6 @@ deliberately **mix** forms across the two sides (short memory vs full spool, and
 the inverse), for both the planner and the lint check, plus negative controls
 (no-prefix-match and below-the-floor values must **still** be flagged). +33 tests
 (917 total).
-
 
 ## 0.20.0 — 2026-07-24
 
@@ -1088,7 +1081,6 @@ now defaults both at write time to a real `YYYY-MM-DD` date (the entry's
 author-set timestamp is preserved — mirroring the existing `accessCount` / array
 defaults that keep the live index and a rebuild consistent. +3 tests.
 
-
 ## 0.15.0 — 2026-07-09
 
 ### Fix: proactive retro (Stop hook) never actually fired — now smart-gated
@@ -1096,8 +1088,7 @@ defaults that keep the live index and a rebuild consistent. +3 tests.
 The 0.14.0 "proactive retro" Stop hook only `echo`ed a nudge and `exit 0`ed.
 But a Claude Code **Stop** hook's plain stdout is **not** fed back to the model
 (unlike SessionStart) — so the agent never saw it, and `/memarium-retro` never
-ran on its own. Confirmed by tracing a real session: a clearly retro-worthy turn
-ended with the nudge printed and no retro.
+ran on its own, even after a turn that should have triggered a retro.
 
 Rewired to actually drive the agent, and gated so it only fires after real work:
 
@@ -1457,12 +1448,8 @@ Pre-opensource documentation cleanup. No behavior changes.
   section describing what each top-level dir is for, including
   `site-template/` (Astro template for `site serve / build`) and
   `tests/` (vitest suite for contributors).
-- **CHANGELOG**: dropped private references — internal "Phase 2" /
-  "spec §4" / "design notes" mentions and a forward-
-  looking note about an unshipped npm v0.5.0 release. Outside readers
-  shouldn't need a private vocabulary to read the changelog.
-  Also collapsed 0.1.1–0.1.9 (rapid dogfood iteration) into a single
-  summary block; 14 KB → 5.7 KB.
+- **CHANGELOG**: removed implementation notes and grouped early releases
+  (0.1.1–0.1.9) into one summary.
 - **`.npmignore`**: added a comment explaining why it's `*` (this
   package is marketplace-only, never published to npm).
 - **Removed `bin/.gitkeep`**: leftover scaffolding from when bin/
@@ -1472,11 +1459,8 @@ Pre-opensource documentation cleanup. No behavior changes.
 
 `vibebook-recall` skill description rewritten to defeat the
 "I'll just `git log --grep`" reflex AI falls into for retrospective
-questions like "之前是怎么解的". Illustrative case:
-user asked "auth timeout bug 之前是怎么解的", AI ran
-`git log --grep="auth" --grep="timeout"` and never invoked
-recall — finding commit messages but missing the chronicle's "what
-didn't work / why we picked X over Y" context.
+questions like "之前是怎么解的". For example, using only Git search for a
+past timeout finds commit messages but can miss why a fix was chosen.
 
 ### Changed (`skills/vibebook-recall/SKILL.md` description)
 
@@ -1496,7 +1480,7 @@ No code change; description-only patch on the recall skill.
 
 ## 0.1.1–0.1.9 — 2026-05-13
 
-Rapid dogfood iteration shaking out the plugin's autonomy. Highlights,
+Early releases improved how the plugin runs on its own. Highlights,
 in landing order:
 
 - **0.1.1**: tolerant `readPluginConfig()` so plugin commands don't

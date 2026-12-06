@@ -205,7 +205,7 @@ configuration changes belong to the user's setup/configuration workflow.
 
 ### Contributing
 
-PRs welcome. Open an issue first for anything beyond a typo — design changes are spec-driven and benefit from discussion. **License: MIT.**
+PRs welcome. Open an issue first for changes beyond typos. Before submitting, run `npm run build && npm test` with temporary or synthetic test data. **License: MIT.**
 
 ---
 
@@ -360,4 +360,4 @@ memarium resume <sessionId>
 
 ### 贡献
 
-欢迎 PR。typo 之外的改动先开 issue 讨论 —— 设计层改动是 spec 驱动的。**许可证:MIT。**
+欢迎 PR。除拼写修正外，请先开 issue 讨论。提交前运行 `npm run build && npm test`，测试使用临时或合成数据。**许可证:MIT。**

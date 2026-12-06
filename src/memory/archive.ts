@@ -142,7 +142,7 @@ export function planArchival(entries: MemoryEntry[], usage: UsageMap, opts: Arch
     // ID-FORM TOLERANT via the shared `isStaleProvenance` — memories written by
     // older versions carry 8-char SHORT ids while the spool index carries FULL
     // sessionIds, and a set-membership test made every one of those look
-    // evidence-less. See known-sessions.ts for the history;
+    // evidence-less. See known-sessions.ts for the rationale;
     // do NOT inline a `.has()` here. It archives only episodic memories (pointers
     // to sessions); a long-lived rule is held for review instead (HeldEntry), and
     // still meets the rules below.

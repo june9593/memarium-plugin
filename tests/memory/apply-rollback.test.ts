@@ -6,13 +6,12 @@ import type { MemoryEntry } from "../../src/memory/types.js";
 
 /** `applyMemoryItems` persists to TWO stores — the memory
  *  `.md` files and the index — and every `.md` write lands BEFORE the single
- *  `saveMemoryIndex`. Round-17 gave `memory-archive` / `memory-unarchive`
+ *  `saveMemoryIndex`. `memory-archive` / `memory-unarchive` have
  *  snapshot+rollback for exactly that window, but the shared apply sink was never
- *  covered (it was pre-existing/out-of-scope in round-18). Round-25 made it
- *  IN-scope: applying an item that supersedes an ARCHIVED target now PATCHES that
+ *  covered. Applying an item that supersedes an archived target now patches that
  *  target's `.md` with a lifecycle transition (`archivedReason:
  *  superseded-cleanup` + a fresh `archivedAt`/`updatedAt`). If a later write or
- *  the index save then throws, round-18's atomic index save correctly leaves the
+ *  the index save then throws, the atomic index save correctly leaves the
  *  OLD index on disk — but the patched `.md` keeps the NEW reason, so the two
  *  stores permanently disagree on a lifecycle-critical field.
  *
@@ -99,7 +98,7 @@ function seedArchived(slug: string, reason = "unused-low-value"): void {
   writeFileSync(idxPath(), JSON.stringify(idx, null, 2) + "\n");
 }
 
-describe("applyMemoryItems rollback (round-26)", () => {
+describe("applyMemoryItems rollback", () => {
   it("a failed index save restores the superseded ARCHIVED target's .md byte-for-byte (reason NOT patched) and leaves the index untouched", () => {
     seedArchived("old");
     const targetBefore = readFileSync(mdPath("old"));

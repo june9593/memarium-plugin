@@ -8,7 +8,7 @@ import { isKnownSession, isStaleProvenance, loadKnownSessions, SESSION_ID_PREFIX
 //
 // The stale-provenance bug (memories with 8-char SHORT sourceSessions matched
 // against a spool index of FULL sessionIds → every one read as "evidence gone",
-// affected entries queued for automatic archival) survived 40 rounds of review
+// unintended archival) survived review
 // for exactly one reason: every fixture used the SAME id form on both sides, so a
 // form mismatch was structurally impossible to observe. Any test added here that
 // puts the same form on both sides is not testing the thing that broke.

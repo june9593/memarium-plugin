@@ -7,9 +7,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { writeFileAtomicSync } from "../../src/_shared/atomic-write.js";
 
-/** the round-39 atomic write is a CREATE-then-RENAME, and a
- *  freshly created file gets the PROCESS DEFAULT mode (umask-derived, 0644 under
- *  the usual 022). The non-atomic `writeFileSync` it replaced TRUNCATED the
+/** Atomic writes create a file and then rename it. A new file gets the
+ *  process default mode (umask-derived, 0644 under the usual 022). The non-atomic `writeFileSync` it replaced TRUNCATED the
  *  existing file in place and therefore PRESERVED its mode. So a user who had
  *  deliberately locked their memory index or usage sidecar down
  *  (`chmod 600 ~/.memarium/session-repo/.memarium/index.memory.json`) silently
@@ -40,7 +39,7 @@ function assertChmodIsHonored(dir: string): void {
   }
 }
 
-describe("writeFileAtomicSync — file mode survives the atomic replace (round-40)", () => {
+describe("writeFileAtomicSync — file mode survives the atomic replace", () => {
   let dir: string;
   const target = () => join(dir, "data.json");
   /** Anything in the dir that is NOT the target = temp litter. */
@@ -95,8 +94,7 @@ describe("writeFileAtomicSync — file mode survives the atomic replace (round-4
 
     writeFileAtomicSync(target(), "fresh");
 
-    // Deliberate behaviour CHANGE vs pre-round-40: new index/sidecar files are
-    // owner-only rather than 0644. Personal memory content — strictly safer.
+    // New index and sidecar files are owner-only rather than 0644.
     expect(perms(target())).toBe(0o600);
     expect(readFileSync(target(), "utf8")).toBe("fresh");
   });
@@ -121,7 +119,7 @@ describe("writeFileAtomicSync — file mode survives the atomic replace (round-4
   });
 });
 
-describe("saveMemoryIndex / saveUsage — both callers preserve mode (round-40)", () => {
+describe("saveMemoryIndex / saveUsage — both callers preserve mode", () => {
   let home: string;
   const repo = "/work/code-demo";
 
@@ -184,14 +182,14 @@ describe("saveMemoryIndex / saveUsage — both callers preserve mode (round-40)"
   });
 });
 
-/** The round-40 chmod must not weaken any round-39 guarantee. The dedicated
- *  regression locks for those live in `tests/memory/index-store-temp-exclusive.test.ts`
+/** Mode preservation must not weaken the existing atomic-write guarantees.
+ *  Dedicated regressions live in `tests/memory/index-store-temp-exclusive.test.ts`
  *  (symlink/collision at the temp path) and `tests/memory/index-store-atomic.test.ts`
  *  (a failed save leaves the previous file byte-identical); both mock `node:fs`,
  *  which is why they are separate files. What is asserted HERE is the property
  *  that needs the REAL fs: that the mode is applied to a temp we created
  *  EXCLUSIVELY, and that the directory is clean afterwards. */
-describe("round-39 properties still hold under the round-40 chmod", () => {
+describe("mode preservation retains atomic-write guarantees", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "vbp-atomic-r39-"));

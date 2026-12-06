@@ -2,10 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-/** `saveMemoryIndex` used to `writeFileSync` STRAIGHT onto
+/** `saveMemoryIndex` used to write directly to
  *  `index.memory.json`, which truncates the target before it writes. A failure
  *  part-way through (ENOSPC is the canonical one) therefore left a TRUNCATED or
- *  half-written index on disk — and the round-17 rollback, which restores only
+ *  half-written index on disk — and the rollback, which restores only
  *  the `.md` snapshots, would "roll back" into that corrupt-index state.
  *
  *  The fix is the same temp-file + `renameSync` idiom `usage-store.saveUsage`
@@ -106,7 +106,7 @@ describe("saveMemoryIndex — atomic temp+rename (a failed save can never trunca
   it("leaves the PREVIOUS index byte-identical when the rename fails", () => {
     saveMemoryIndex(repo, idx(entry("semantic/p/first"), entry("semantic/p/second")));
     const before = readFileSync(idxPath(), "utf8");
-    // Round-40: this is the failure path where the temp DID get chmod'ed. The
+    // This is the failure path where the temp DID get chmod'ed. The
     // restrictive-by-default mode must not leak onto the surviving target either.
     chmodSync(idxPath(), 0o640);
 

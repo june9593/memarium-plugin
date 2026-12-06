@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** round-17 gave the archival commands a rollback that
+/** The archival commands have a rollback that
  *  restores the `.md` snapshots when `saveMemoryIndex` throws. That rollback is
  *  only worth the name if the OTHER store — `index.memory.json` — is also intact
  *  when the save fails. It was not: `saveMemoryIndex` wrote straight onto the
@@ -11,7 +11,7 @@ import { join } from "node:path";
  *
  *  `tests/memory/index-store-atomic.test.ts` covers the store in isolation.
  *  These tests are the end-to-end half: run the REAL commands against the REAL
- *  `saveMemoryIndex` (no index-store mock — unlike the round-17 rollback suite,
+ *  `saveMemoryIndex` (no index-store mock,
  *  which stubs the save out entirely and so never exercises the on-disk write),
  *  fail the underlying fs call, and assert BOTH stores come back byte-identical.
  *
@@ -124,13 +124,13 @@ describe("archival + a REAL failing index save — both stores survive intact", 
     await expect(memoryArchiveCmd({ cwd: repo, apply: true }))
       .rejects.toThrow(/index save failed .*rolled back 2 \.md rewrite\(s\)/i);
 
-    // THE round-18 assertion: the index the rollback returns us to is the whole
+    // The key assertion: the index the rollback returns us to is the whole
     // old index, not a truncated stump.
     expect(readIndexRaw()).toBe(idxBefore);
     expect(() => JSON.parse(readIndexRaw())).not.toThrow();
     expect(JSON.parse(readIndexRaw()).entries["semantic/p/a"].status).toBe("active");
     expect(JSON.parse(readIndexRaw()).entries["semantic/p/b"].status).toBe("active");
-    // round-17's guarantee still holds too
+    // the memory file is still restored too
     expect(readMd("a")).toBe(aBefore);
     expect(readMd("b")).toBe(bBefore);
     expect(litter()).toEqual([]); // the failed save cleaned up its temp file

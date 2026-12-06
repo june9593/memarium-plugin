@@ -56,8 +56,8 @@ export const SESSION_ID_PREFIX_MIN = 8;
  *  (`.memarium/index.json`) has always stored FULL sessionIds (e.g.
  *  `a1b2c3d4-1234-4000-8000-123456789abc`). A plain set-membership test can never
  *  match a short id against a full one, so EVERY short-id memory read as "all its
- *  evidence is gone". This mismatch could queue memories for automatic archival — including core project facts — with the
- *  raw sessions still sitting right there in the spool.
+ *  evidence is gone". This could queue project facts for automatic archival
+ *  even though their source sessions were still in the spool.
  *
  *  It survived 40 rounds of review because every fixture used the SAME id form on
  *  both sides, which makes a form mismatch structurally invisible. (memarium's own

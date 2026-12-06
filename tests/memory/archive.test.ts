@@ -158,9 +158,8 @@ describe("a pending proposal holds the rows it would change", () => {
 // why the id-form mismatch below went unseen for 40 review rounds: older writers
 // put 8-char SHORT ids in sourceSessions while the spool index has always held
 // FULL sessionIds, and Rule 4's set-membership test could never match the two.
-// On the example store that wrongly queued multiple memories for
-// AUTOMATIC archival — core project facts included — with their raw sessions
-// still present in the spool. These fixtures deliberately DISAGREE on form.
+// This could queue memories for automatic archival while their source sessions
+// were still present. These fixtures deliberately use different ID forms.
 describe("stale-provenance: mixed short/full session id forms", () => {
   const FULL = "a1b2c3d4-1234-4000-8000-123456789abc";
   const SHORT = FULL.slice(0, 8); // "a1b2c3d4"

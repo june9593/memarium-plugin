@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
-/** the round-18 atomic write opened its temp file with
+/** The atomic write opened its temp file with
  *  `"w"` at a DETERMINISTIC path (`index.memory.json.tmp-<pid>`). Two holes:
  *
  *  (a) `"w"` is `O_CREAT|O_TRUNC` WITHOUT `O_EXCL`, and it FOLLOWS SYMLINKS. A
@@ -60,7 +60,7 @@ const idx = (...entries: MemoryEntry[]): MemoryIndex => ({
   entries: Object.fromEntries(entries.map((e) => [e.id, e])),
 });
 
-describe("saveMemoryIndex — exclusive, unique temp file (round-39)", () => {
+describe("saveMemoryIndex — exclusive, unique temp file", () => {
   let sandbox: string, repo: string;
   const idxPath = () => join(repo, MEMORY_INDEX_REL);
   const dataDir = () => dirname(idxPath());
@@ -92,7 +92,7 @@ describe("saveMemoryIndex — exclusive, unique temp file (round-39)", () => {
 
     // The whole point: the symlink's target is untouched.
     expect(readFileSync(sentinel, "utf8")).toBe("PRECIOUS — must survive byte-identical\n");
-    // Round-40: the mode chmod must not reach it through the symlink either.
+    // The mode chmod must not reach it through the symlink either.
     expect(statSync(sentinel).mode & 0o777).toBe(0o600);
     // ...and the real index is neither replaced nor turned into a symlink.
     expect(readFileSync(idxPath(), "utf8")).toBe(before);

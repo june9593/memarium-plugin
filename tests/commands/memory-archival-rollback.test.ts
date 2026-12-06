@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** the two archival commands persist to TWO stores — the .md
+/** The two archival commands persist to TWO stores — the .md
  *  files and the index — and the .md rewrite(s) land FIRST. If `saveMemoryIndex`
  *  then fails, the .md say `archived` (or `active`) while the index still says
  *  the opposite; for memory-archive's BATCH path the whole plan diverges at once.
