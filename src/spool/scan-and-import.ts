@@ -47,6 +47,14 @@ export async function scanAndImport(opts: ScanOptions): Promise<ScanResult> {
   ];
   const idx = loadIndex(spoolRoot);
   const pendingRemovals = new Set<string>();
+  // Known sessions by source file, so an unchanged file is passed over without
+  // parsing it (load() is most of a rescan's cost).
+  const bySource = new Map<string, IndexEntry[]>();
+  for (const e of Object.values(idx.entries)) {
+    if (!e || typeof e.sourcePath !== "string") continue;
+    const list = bySource.get(e.sourcePath);
+    if (list) list.push(e); else bySource.set(e.sourcePath, [e]);
+  }
 
   const result: ScanResult = {
     imported: 0,
@@ -57,6 +65,21 @@ export async function scanAndImport(opts: ScanOptions): Promise<ScanResult> {
 
   for (const adapter of adapters) {
     for await (const discovered of adapter.discover()) {
+      // The file is the source of exactly one known session, with the same
+      // mtime and content hash and its render on disk: load() would rebuild
+      // that session unchanged. Count it as the checks below would, by the
+      // project the index recorded for it.
+      const known = bySource.get(discovered.sourcePath);
+      if (known?.length === 1) {
+        const e = known[0]!;
+        if (hasUnchanged(idx, e.tool, e.sessionId, discovered.sourceMtimeMs, discovered.sourceSha256, spoolRoot)) {
+          if (!isRealProjectPath(e.project)) result.filteredAsPseudoProject++;
+          else if (opts.projectFilter && e.project !== opts.projectFilter) result.filteredByProject++;
+          else result.skipped++;
+          continue;
+        }
+      }
+
       let session;
       try {
         session = await discovered.load();
@@ -74,7 +97,7 @@ export async function scanAndImport(opts: ScanOptions): Promise<ScanResult> {
         continue;
       }
 
-      if (hasUnchanged(idx, session.tool, session.sessionId, discovered.sourceMtimeMs, discovered.sourceSha256)) {
+      if (hasUnchanged(idx, session.tool, session.sessionId, discovered.sourceMtimeMs, discovered.sourceSha256, spoolRoot)) {
         result.skipped++;
         continue;
       }
@@ -123,7 +146,9 @@ export async function scanAndImport(opts: ScanOptions): Promise<ScanResult> {
 
   // Persist the index in the same format npm sync uses, so a later
   // `memarium sync` (if user installs npm CLI later) sees plugin-written
-  // entries as already-known and doesn't re-render them.
+  // entries as already-known and doesn't re-render them. Nothing imported or
+  // removed: the index on disk is already current.
+  if (result.imported === 0 && pendingRemovals.size === 0) return result;
   saveIndex(spoolRoot, idx);
   removeSupersededRenderedSessions(spoolRoot, idx, pendingRemovals);
 

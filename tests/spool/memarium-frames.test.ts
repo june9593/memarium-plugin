@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collapseMemariumFrames, memariumMarker, writeSession } from "../../src/spool/writer.js";
+import { collapseMemariumFrames, framedJson, memariumMarker, writeSession } from "../../src/spool/writer.js";
 import type { NormalizedSession } from "../../src/_shared/types.js";
 
 const P0 = memariumMarker("primer", "start"), P1 = memariumMarker("primer", "end");
@@ -14,6 +14,15 @@ describe("Memarium frames", () => {
     expect(collapseMemariumFrames(hook)).toBe("before\n[memarium primer omitted]\nafter");
     const json = JSON.stringify({ memarium: R0, entries: [{ title: "Use pnpm" }], memariumEnd: R1 }, null, 2);
     expect(collapseMemariumFrames(json)).toBe("{\n[memarium recall omitted]\n}");
+  });
+
+  it("framedJson keeps both markers on lines of their own around one compact line per member", () => {
+    const payload = { entries: [{ title: "Use pnpm\nnot npm", score: 1.5 }], empty: [], skipped: undefined };
+    const text = framedJson("recall", payload);
+    expect(text.split("\n")).toEqual(["{", `"memarium": "${R0}",`, '"entries":[{"title":"Use pnpm\\nnot npm","score":1.5}],',
+      '"empty":[],', `"memariumEnd": "${R1}"`, "}", ""]);
+    expect(JSON.parse(text)).toEqual({ memarium: R0, entries: payload.entries, empty: [], memariumEnd: R1 });
+    expect(collapseMemariumFrames(text)).toBe("{\n[memarium recall omitted]\n}\n");
   });
 
   it("leaves inline, indented, quoted, unpaired and mismatched markers unchanged", () => {

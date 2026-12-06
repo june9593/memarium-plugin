@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanAndImport } from "../../src/spool/scan-and-import.js";
+import { ClaudeCodeAdapter } from "../../src/_shared/sources/claude-code.js";
+import { VSCodeCopilotAdapter } from "../../src/_shared/sources/vscode-copilot.js";
+import { CodexAdapter } from "../../src/_shared/sources/codex.js";
 
 const fixturesDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "fixtures");
 
@@ -244,5 +247,77 @@ describe("scanAndImport", () => {
     const result = await scanAndImport({ projectFilter: null });
     expect(result.imported).toBe(0);
     expect(result.filteredAsPseudoProject).toBeGreaterThanOrEqual(1);
+  });
+
+  describe("unchanged sources are passed over without load()", () => {
+    afterEach(() => vi.restoreAllMocks());
+    /** Counts the sessions an adapter parses from here on. */
+    function countLoads(Adapter: { prototype: { discover(): AsyncIterable<{ load(): Promise<unknown> }> } }) {
+      const discover = Adapter.prototype.discover;
+      let loads = 0;
+      vi.spyOn(Adapter.prototype, "discover").mockImplementation(async function* (this: unknown) {
+        for await (const d of discover.call(this)) yield { ...d, load: () => { loads++; return d.load(); } };
+      });
+      return () => loads;
+    }
+    const workspaceStorage = () => join(fakeHome, process.platform === "darwin"
+      ? "Library/Application Support/Code/User/workspaceStorage"
+      : process.platform === "win32" ? "AppData/Roaming/Code/User/workspaceStorage"
+      : ".config/Code/User/workspaceStorage");
+    const tools = {
+      claude: {
+        Adapter: ClaudeCodeAdapter,
+        seed: () => writeFakeJsonl(join(claudeProjectsDir, "-Users-test-code-src"), "abc-123", "/Users/test/code/src"),
+        edit: { type: "user", message: { role: "user", content: "and also check the logout flow" }, sessionId: "abc-123",
+          cwd: "/Users/test/code/src", timestamp: "2026-05-10T00:00:02Z" },
+      },
+      copilot: {
+        Adapter: VSCodeCopilotAdapter,
+        seed: () => {
+          const ws = join(workspaceStorage(), "hashTitle");
+          mkdirSync(join(ws, "chatSessions"), { recursive: true });
+          cpSync(join(fixturesDir, "copilot", "workspace.json"), join(ws, "workspace.json"));
+          cpSync(join(fixturesDir, "copilot", "vscode-copilot-chatsessions.jsonl"), join(ws, "chatSessions", "sess-bbbb2222.jsonl"));
+        },
+        edit: { kind: 1, k: ["customTitle"], v: "Edited Copilot title" },
+      },
+      codex: {
+        Adapter: CodexAdapter,
+        seed: () => cpSync(join(fixturesDir, "codex"), join(fakeHome, ".codex"), { recursive: true }),
+        edit: { timestamp: "2026-09-01T12:30:00.000Z", type: "event_msg", payload: { type: "user_message", message: "one more follow-up question" } },
+      },
+    };
+
+    it.each(Object.keys(tools) as Array<keyof typeof tools>)("%s: rescans without parsing, re-renders a deleted md, re-imports an edited source", async (tool) => {
+      const t = tools[tool];
+      t.seed();
+      const first = await scanAndImport({ projectFilter: null });
+      expect(first.imported).toBeGreaterThan(0);
+      const spool = join(fakeHome, ".memarium/session-repo");
+      const indexPath = join(spool, ".memarium/index.json");
+      const loads = countLoads(t.Adapter);
+
+      const indexMtime = statSync(indexPath).mtimeMs;
+      expect(await scanAndImport({ projectFilter: null })).toMatchObject({ imported: 0, skipped: first.imported });
+      expect(loads()).toBe(0);
+      expect(statSync(indexPath).mtimeMs).toBe(indexMtime); // nothing changed, so index.json is not rewritten
+
+      const target = Object.values(JSON.parse(readFileSync(indexPath, "utf8")).entries)[0] as { relativePath: string; sourcePath: string };
+      rmSync(join(spool, target.relativePath));
+      expect((await scanAndImport({ projectFilter: null })).imported).toBe(1);
+      expect(existsSync(join(spool, target.relativePath))).toBe(true);
+
+      appendFileSync(target.sourcePath, JSON.stringify(t.edit) + "\n");
+      expect((await scanAndImport({ projectFilter: null })).imported).toBe(1);
+    });
+
+    it("project mode counts another project's unchanged session as filtered, without parsing either", async () => {
+      writeFakeJsonl(join(claudeProjectsDir, "-Users-test-code-src"), "s1", "/Users/test/code/src");
+      writeFakeJsonl(join(claudeProjectsDir, "-Users-test-foo"), "s2", "/Users/test/foo");
+      expect((await scanAndImport({ projectFilter: null })).imported).toBe(2);
+      const loads = countLoads(ClaudeCodeAdapter);
+      expect(await scanAndImport({ projectFilter: "code-src" })).toMatchObject({ imported: 0, skipped: 1, filteredByProject: 1 });
+      expect(loads()).toBe(0);
+    });
   });
 });

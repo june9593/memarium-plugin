@@ -1,4 +1,3 @@
-import chalk from "chalk";
 import { readPluginConfig } from "../spool/plugin-config.js";
 import { ensureLocalRepo, commitWhitelist } from "../_shared/git-ops.js";
 
@@ -59,11 +58,11 @@ export async function finalizeCmd(opts: FinalizeOptions = {}): Promise<FinalizeR
       "memarium: finalize digest (raw_sessions + memory)",
       WHITELIST,
       { push: remote && !opts.noPush, branch },
-      (s) => console.error(chalk.gray(`  ${s}`)),
+      (s) => console.error(`  ${s}`),
     );
     return { initialized, committed: r.committed, pushed: r.pushed, staged: r.staged, branch: r.branch, remote };
   } catch (e) {
-    console.error(chalk.red(`finalize: ${e instanceof Error ? e.message : String(e)}`));
+    console.error(`finalize: ${e instanceof Error ? e.message : String(e)}`);
     return { initialized: false, committed: false, pushed: false, staged: 0, branch: "", remote: false };
   }
 }
