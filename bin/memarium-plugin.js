@@ -12193,7 +12193,7 @@ async function memoryDedupCheckCmd(opts) {
   const query = (opts.q ?? "").trim();
   const type = isType(opts.type);
   const shared = (s) => Number(/keyword×(\d+)/.exec(s.whyRecalled)?.[1] ?? 0);
-  const candidates = scoreMemories(Object.values(view2.entries), { project, text: query, type, now: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }).filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic") && (project !== null || s.entry.scope === "global" || s.entry.scope === "user")).sort((a, b2) => shared(b2) - shared(a) || b2.score - a.score).slice(0, DEDUP_TOP_N).map(({ entry: e }) => ({ id: e.id, type: e.type, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view2, e.id) }));
+  const candidates = scoreMemories(Object.values(view2.entries), { project, text: query, type, now: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) }).filter((s) => shared(s) > 0 && (type === "episodic" || s.entry.type !== "episodic") && (project !== null || s.entry.scope === "global" || s.entry.scope === "user")).sort((a, b2) => shared(b2) - shared(a) || b2.score - a.score).slice(0, DEDUP_TOP_N).map(({ entry: e }) => ({ id: e.id, type: e.type, scope: e.scope, title: e.title, summary: e.summary, status: e.status, path: resolveEntryAbsPath(view2, e.id) }));
   const note = !query ? "pass --q with the new item's title and summary" : project === null ? "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>" : void 0;
   const result = { project, query, candidates, decide: DEDUP_DECIDE, ...note ? { note } : {} };
   process.stdout.write(framedJson("recall", result));
@@ -12219,7 +12219,12 @@ async function memoryQueryCmd(opts) {
   const scored = scoreMemories(entries, scoreQuery);
   const byType = (t2) => scored.filter((s) => s.entry.type === t2);
   const inScope3 = (e) => e.scope === "global" || e.scope === "user" || project !== null && e.scope === `project:${project}`;
-  const conflicts2 = entries.filter((e) => !isArchived(e) && inScope3(e) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null)).sort((a, b2) => String(b2.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b2.id))).map((e) => queryHit(
+  const relevance = /* @__PURE__ */ new Map();
+  if ((opts.q ?? "").trim() !== "") scored.forEach((s, i2) => {
+    if (isContentHit(s)) relevance.set(s.entry.id, i2);
+  });
+  const rank = (e) => relevance.get(e.id) ?? Infinity;
+  const conflicts2 = entries.filter((e) => !isArchived(e) && inScope3(e) && (scoreQuery.type === null || e.type === scoreQuery.type) && (e.status === "superseded" || e.supersedes !== null || e.validTo !== null)).sort((a, b2) => rank(a) - rank(b2) || 0 || String(b2.updatedAt).localeCompare(String(a.updatedAt)) || String(a.id).localeCompare(String(b2.id))).map((e) => queryHit(
     e,
     0,
     e.status === "superseded" ? "superseded" : e.supersedes !== null ? "supersedes-other" : "time-bounded"

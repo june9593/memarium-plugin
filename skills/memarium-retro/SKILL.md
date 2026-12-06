@@ -33,6 +33,8 @@ absolute path. If nothing resolves, stop.
    **store** (none says it: new id) · **update** (one says it with a changed
    value: rewrite that entry under its id) · **merge** (it adds to one: write the
    combined entry under that id) · **skip** (already covered: write nothing).
+   Even for update or merge, keep `sourceSessions: []` (step 5): add no session
+   id; `memory-write` keeps the entry's existing digest receipts.
 5. **Fields** (`{ entry, body }`): `scope` is `global`, `user` or
    `project:<slug>`. `semantic` needs `trust`, `trusted` only for
    the user's verified own work here, else `untrusted`. Set `entities`,
