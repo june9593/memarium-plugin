@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MemoryEntry } from "../../src/memory/types.js";
@@ -193,6 +193,40 @@ describe("memory-query --dedup-check", () => {
     expect(r.decide).toMatch(/store:[\s\S]*update:[\s\S]*merge:[\s\S]*skip:/);
     expect(r.note).toBeUndefined();
     expect(existsSync(join(root, "mem", "usage"))).toBe(false);
+  });
+
+  it("--input checks every item in one run, each exactly as its own --dedup-check", async () => {
+    await seedFacts();
+    const items: Array<{ id?: string; q: string; type?: string }> = [
+      { id: "a", q: Q }, { id: "b", q: Q, type: "episodic" }, { id: "c", q: "frontend grid layout" }, { q: "  " }];
+    const file = join(root, "dedup.json");
+    writeFileSync(file, JSON.stringify(items));
+    const out = await cli("memory-query", "--project", "p", "--dedup-check", "--input", file);
+    expect(collapseMemariumFrames(out)).toBe("{\n[memarium recall omitted]\n}\n");
+    const batch = JSON.parse(out);
+    expect(batch.results.map((r: { id?: string }) => r.id)).toEqual(["a", "b", "c", undefined]);
+    for (const [i, it] of items.entries()) {
+      const single = JSON.parse(await cli("memory-query", "--project", "p", "--dedup-check", "--q", it.q, ...(it.type ? ["--type", it.type] : [])));
+      expect(batch.results[i].candidates).toEqual(single.candidates);
+    }
+    expect(batch.results[0].candidates[0]).toMatchObject({ id: "semantic/p/s1", scope: "project:p" });
+    expect(batch.results[1]).toMatchObject({ type: "episodic", candidates: [{ id: "episodic/p/wal-thread" }] });
+    expect(batch.results[3]).toMatchObject({ query: "", candidates: [], note: expect.stringMatching(/pass q/) });
+    expect(existsSync(join(root, "mem", "usage"))).toBe(false);
+  });
+
+  it("--input takes an empty list or { items }, compares global/user only for an unsynced cwd, and rejects bad input", async () => {
+    await seedFacts();
+    const file = join(root, "dedup.json");
+    writeFileSync(file, "[]");
+    expect(JSON.parse(await cli("memory-query", "--project", "p", "--dedup-check", "--input", file)).results).toEqual([]);
+    writeFileSync(file, JSON.stringify({ items: [{ q: Q }] }));
+    const unscoped = JSON.parse(await cli("memory-query", "--cwd", join(root, "elsewhere"), "--dedup-check", "--input", file));
+    expect(unscoped.results[0].candidates.map((c: { id: string }) => c.id)).toEqual(["semantic/_global/g1"]);
+    expect(unscoped.note).toMatch(/--project <slug>/);
+    writeFileSync(file, JSON.stringify([{ id: "x" }]));
+    await expect(cli("memory-query", "--project", "p", "--dedup-check", "--input", file)).rejects.toThrow(/item 0 needs a string q/);
+    await expect(cli("memory-query", "--project", "p", "--dedup-check", "--input", file, "--q", Q)).rejects.toThrow(/--q or --input/);
   });
 
   it("compares episodic threads only when asked, and never another project's entries", async () => {

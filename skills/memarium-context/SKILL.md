@@ -28,11 +28,18 @@ path (quoted), or repeat discovery; do not assume `$VBP` is still set.
 
 If `$VBP` is empty or not executable, tell the user to `/plugin install memarium` and stop.
 
-## Step 1 — Query memory for the cwd's project
+## Step 1 — Query memory, entities, Q&A and proposals in one call
+
+Run all four read-only queries in the same Bash call as Step -1's discovery:
 
 ```bash
-"$VBP" memory-query --cwd "$(pwd)"
+"$VBP" memory-query --cwd "$(pwd)"; "$VBP" entity-query --cwd "$(pwd)"; "$VBP" qa-query --cwd "$(pwd)" --q "<keywords from the user's ask>"; "$VBP" memory-diff
 ```
+
+It prints three JSON objects (typed memory, entity wiki, Q&A), then the
+proposal queue; the sections below say how to read each.
+
+### Typed memory (`memory-query`)
 
 Read the JSON payload. The SessionStart primer is already in your context, so
 the payload does not repeat it. Each section lists its top 10; `meta.truncated`
@@ -70,15 +77,10 @@ counts what a section left out (narrow with `--q`, Step 2, or `--type`):
   the point: never silently absorb a cold hit as project context.
 - each entry has `whyRecalled` — why it surfaced, and `trust` — its provenance.
 
-## Step 1.5 — Browse the entity wiki (knowledge base)
+### Entity wiki (`entity-query`)
 
 The project also has an **entity wiki** — living pages per file / symbol / API /
-concept / person, aggregating what's known about each across sessions:
-
-```bash
-"$VBP" entity-query --cwd "$(pwd)"
-```
-
+concept / person, aggregating what's known about each across sessions.
 Read the `entities` array (ranked, each with `whyMatched`). These are
 reference pages — don't load them all; `Read` an entity's `entry.path` only
 when the task is about that entity. If the user's task names a specific thing,
@@ -95,26 +97,16 @@ This returns:
 - `referencingMemories`: typed memories that mention this entity by name/title.
 - `entities`: the full ranked list (same as the unfiltered browse above).
 
-## Step 1.6 — Past Q&A (`qa/` answer layer)
+### Past Q&A (`qa-query`)
 
-After Entities, surface distilled Q&A relevant to the task. Run:
+After Entities, surface distilled Q&A relevant to the task. The Q&A query is
+**index-only** — it returns ranked `{ question, answerSummary, kind, path }` (NOT the full answer). Present the top matches as a short "Past Q&A" list (question + answerSummary). If the user wants the full answer, Read the `.md` at `path`. Keep this separate from the memory recall list — it is its own light scorer, not part of the lexical (term-overlap) memory ranking.
 
-```bash
-"$VBP" qa-query --cwd "$(pwd)" --q "<keywords from the user's ask>"
-```
-
-This is **index-only** — it returns ranked `{ question, answerSummary, kind, path }` (NOT the full answer). Present the top matches as a short "Past Q&A" list (question + answerSummary). If the user wants the full answer, Read the `.md` at `path`. Keep this separate from the memory recall list — it is its own light scorer, not part of the lexical (term-overlap) memory ranking.
-
-## Step 1.7 — Pending memory proposals (`memory-diff`)
+### Pending memory proposals (`memory-diff`)
 
 Long-term memory changes (`core` / `procedural` / pinned) captured by past digests
-are not applied automatically — they wait in a local review queue. Surface them:
-
-```bash
-"$VBP" memory-diff
-```
-
-This is **read-only**. If there are pending proposals, present them briefly
+are not applied automatically — they wait in a local review queue. The
+`memory-diff` report is **read-only**. If there are pending proposals, present them briefly
 (target, action, changed fields). The user applies one with
 `memory-approve --id <targetKey>` or discards it with `memory-reject --id <targetKey>`.
 **Do not approve on the user's behalf** — surfacing is recall; approval is the
