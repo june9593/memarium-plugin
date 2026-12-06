@@ -61,12 +61,13 @@ meant `--project <slug>`. Payload:
       "tool": "claude", "endedAt": "2026-04-22T15:30:00Z", "mdPath": "raw_sessions/claude/...md",
       "preview": "first 300 chars", "insightScore": 0.62 } ],
   "existingEpisodes": { "github.com-acme-web": ["episodic/github.com-acme-web/fix-toolbar"] },
-  "filteredMetaSessions": ["..."], "meta": { "newSessionsCount": 4 } }
+  "filteredMetaSessions": ["..."], "meta": { "newSessionsCount": 4, "totalNewSessions": 4, "truncated": 0 } }
 ```
 
 `newSessions` are neither digested nor skip-ledgered. Reuse an
 `existingEpisodes` id for a continued thread. Show the user
-`N new sessions in <project>` and the first three previews.
+`N new sessions in <project>` and the first three previews. `prepare` returns the
+oldest 50; when `meta.truncated` > 0, digest this window and tell the user how many remain.
 
 ### P2 — Segment into threads
 
@@ -201,14 +202,15 @@ the rule it embodies, if any.
 
 ### P4c — Check for an existing entry before each write
 
-For each fact (and a new episodic thread, with `--type episodic`):
+Check all facts and new episodic threads in one call, from `/tmp/memarium-dedup.json`
+= `[{"id": "<item id>", "q": "<title> <summary>"}]` (`"type": "episodic"` for a thread):
 
 ```bash
-"$VBP" memory-query --cwd "$(pwd)" --dedup-check --q "<item title> <item summary>"
+"$VBP" memory-query --cwd "$(pwd)" --dedup-check --input /tmp/memarium-dedup.json
 ```
 
-It lists up to 5 current entries of this project (plus global/user) most like
-the item and records no usage. Only an entry of the same `type` and `scope` is a
+`results[i]` lists up to 5 current entries of this project (plus global/user)
+most like item i, recording no usage. Only an entry of the same `type` and `scope` is a
 match: never merge a new core/procedural rule into a semantic entry, or skip it
 because one mentions it; propose it alone (P5). Read a `path` if needed, then
 pick one: **store** (none says it: new id) · **update** (one says it with a value that changed: rewrite
@@ -284,7 +286,7 @@ plain facts belong in typed memory). Items carry `scope`/`project`/`question`/
 ### P8 — Consolidate
 
 `"$VBP" memory-lint --cwd "$(pwd)" --json` gives `issues[]` (defects) and
-`suggestions[]` (judgment calls). Act on a FEW high-confidence ones: non-gated
+`suggestions[]` (judgment calls), the first 50 of each (`counts` has the totals). Act on a FEW high-confidence ones: non-gated
 via `memory-write`, gated via `memory-propose` (surfaced as in P5); for plain
 `expired`, `memory-lint --cwd "$(pwd)" --fix` *queues* `status→superseded`
 proposals. When promoting a fact, **keep the source episodic** (the evidence)
@@ -376,8 +378,8 @@ P1–P8 (typed memory only) — DO NOT persist anything:
      workflow only. Most rules are global; episodics stay project:<slug>. Strip
      one-off dev toggles/credential steps; a thread that is ONLY one is a skip.
      Add entity and qa {entry,body} items.
-  5. Run the P4c check for each fact with --project <slug> instead of --cwd and
-     apply its store/update/merge/skip choice.
+  5. Run the P4c check once (input /tmp/memarium/<slug>/dedup.json, --project <slug>
+     instead of --cwd) and apply each result's store/update/merge/skip choice.
   6. Write with the Write tool under /tmp/memarium/<slug>/: memory.json (episodics
      + non-gated semantic), gated.json (core/procedural/pinned/supersede/trust-
      elevation), entities.json, qa.json, skips.json ([{sessionId,reason}] for

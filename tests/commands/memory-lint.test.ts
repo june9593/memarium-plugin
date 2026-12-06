@@ -290,4 +290,50 @@ describe("memoryLintCmd", () => {
     const { listProposals } = await import("../../src/memory/proposal-store.js");
     expect(listProposals(repo).length).toBe(0);
   });
+
+  /** `n` expired entries with bodies: `n` expired issues. */
+  function writeExpired(n: number) {
+    const entries: Record<string, object> = {};
+    mkdirSync(join(repo, "memory/semantic/p"), { recursive: true });
+    for (let i = 0; i < n; i++) {
+      const id = `semantic/p/exp-${String(i).padStart(2, "0")}`;
+      entries[id] = { id, type: "semantic", scope: "project:p", project: "p", title: `Expired ${i}`, summary: "old",
+        path: `memory/${id}.md`, status: "active", confidence: 1, importance: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+        validFrom: null, validTo: "2000-01-01", sourceSessions: ["s1"], sourceCommits: [], sourceFiles: [], supersedes: null,
+        entities: [], trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null };
+      writeFileSync(join(repo, `memory/${id}.md`), `---\nid: ${id}\n---\n\n# Expired ${i}\n\nBody ${i}.\n`);
+    }
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries }));
+  }
+  const lint = async (opts: Parameters<typeof memoryLintCmd>[0]) => {
+    out.length = 0;
+    await memoryLintCmd(opts);
+    return opts.json ? JSON.parse(out.join("")) : out.join("");
+  };
+
+  it("lists the first 50 findings of each kind by default; --top 0 lists all; counts stay complete", async () => {
+    writeExpired(55);
+    const all = await lint({ json: true, top: 0 });
+    const n = all.counts.issues, sug = all.counts.suggestions;
+    expect(n).toBeGreaterThan(50);
+    expect(all.issues).toHaveLength(n);
+    expect(all.truncated).toEqual({ issues: 0, suggestions: 0 });
+    const capped = await lint({ json: true });
+    expect(capped.counts).toEqual(all.counts);
+    expect(capped.issues).toEqual(all.issues.slice(0, 50));
+    expect(capped.truncated).toEqual({ issues: n - 50, suggestions: Math.max(0, sug - 50) });
+    const text = await lint({ top: 2 });
+    expect(text).toContain(`# memory-lint — ${n} issue(s), ${sug} suggestion(s)`);
+    expect(text.match(/^- \[/gm)).toHaveLength(2 + Math.min(2, sug));
+    expect(text).toContain(`…${n - 2} more issue(s) and ${Math.max(0, sug - 2)} more suggestion(s) not listed (--top 0 lists all).`);
+  });
+
+  it("--fix queues every expired entry even when --top lists fewer", async () => {
+    writeExpired(4);
+    const r = await lint({ json: true, fix: true, top: 1 });
+    expect(r.issues).toHaveLength(1);
+    expect(r.fixesProposed).toHaveLength(4);
+    const { listProposals } = await import("../../src/memory/proposal-store.js");
+    expect(listProposals(repo)).toHaveLength(4);
+  });
 });

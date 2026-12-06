@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 
@@ -97,5 +97,47 @@ describe("buildPreparePayload — consumed = episodic sourceSessions ∪ skip le
     const p = buildPreparePayload({ project: "code-demo" });
     expect(p.newSessions.map((s) => s.sessionId)).not.toContain(uuid("s5"));
     expect(p.filteredMetaSessions).toEqual([uuid("s5")]); // full id, so P9 can skip-ledger it
+  });
+
+  /** Add `n` more new sessions (endedAt in February, so after s3/s4) with their .md. */
+  function addBacklog(n: number) {
+    const indexPath = join(repo, ".memarium/index.json");
+    const idx = JSON.parse(readFileSync(indexPath, "utf8"));
+    for (let i = 0; i < n; i++) {
+      const id = `b${String(i).padStart(3, "0")}`, sessionId = `${id}00000-1111-2222-3333-444455556666`, relativePath = rel(id);
+      idx.entries[`claude:${sessionId}`] = { ...sess("s1"), sessionId, shortId: id, relativePath,
+        endedAt: new Date(Date.UTC(2026, 1, 1) + (n - i) * 3600_000).toISOString() }; // inserted newest first
+      mkdirSync(dirname(join(repo, relativePath)), { recursive: true });
+      writeFileSync(join(repo, relativePath), `# session ${id}\n\n## User\n\ndo a thing in code-demo\n`);
+    }
+    writeFileSync(indexPath, JSON.stringify(idx));
+  }
+
+  it("returns the oldest 50 new sessions by default, counting the rest; limit 0 returns all", async () => {
+    addBacklog(55); // + s3, s4 = 57 new sessions
+    const { buildPreparePayload } = await import("../../src/commands/prepare.js");
+    const all = buildPreparePayload({ project: "code-demo", limit: 0 });
+    expect(all.meta).toMatchObject({ totalNewSessions: 57, newSessionsCount: 57, truncated: 0 });
+    const p = buildPreparePayload({ project: "code-demo" });
+    expect(p.meta).toMatchObject({ totalNewSessions: 57, newSessionsCount: 50, truncated: 7 });
+    expect(p.newSessions.map((x) => x.sessionId)).toEqual(all.newSessions.slice(0, 50).map((x) => x.sessionId));
+    expect(p.newSessions.slice(0, 2).map((x) => x.sessionId)).toEqual([uuid("s3"), uuid("s4")]); // oldest first
+    expect(p.filteredMetaSessions).toEqual([uuid("s5")]); // the meta-session list is never cut
+  });
+
+  it("CLI: --limit n returns n, --all and --limit 0 return every session, a negative limit is refused", async () => {
+    addBacklog(3); // 5 new sessions
+    const out: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((c) => { out.push(String(c)); return true; });
+    const prepare = async (...args: string[]) => {
+      out.length = 0;
+      await (await import("../../src/plugin-cli.js")).run(["node", "memarium-plugin", "prepare", "--project", "code-demo", ...args]);
+      return JSON.parse(out.join("")).meta;
+    };
+    expect(await prepare("--limit", "2")).toMatchObject({ totalNewSessions: 5, newSessionsCount: 2, truncated: 3 });
+    expect(await prepare("--all")).toMatchObject({ newSessionsCount: 5, truncated: 0 });
+    expect(await prepare("--limit", "0")).toMatchObject({ newSessionsCount: 5, truncated: 0 });
+    await expect(prepare("--limit", "-1")).rejects.toThrow(/whole number/);
+    vi.restoreAllMocks();
   });
 });
