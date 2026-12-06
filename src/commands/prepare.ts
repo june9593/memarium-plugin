@@ -191,6 +191,7 @@ export function buildPreparePayload(opts: PrepareOptions = {}): PreparePayload {
     // Only surface ACTIVE episodics as reuse candidates. A superseded one must not
     // be resurrected; a PINNED one is gated, so reusing its id in the non-gated
     // memory-write batch would make isGatedChange reject the whole batch.
+    if (projectFilter && ep.project !== projectFilter) continue;
     if (ep.type === "episodic" && ep.status === "active" &&
         typeof ep.project === "string" && typeof ep.id === "string") {
       (existingEpisodes[ep.project] ??= []).push(ep.id);

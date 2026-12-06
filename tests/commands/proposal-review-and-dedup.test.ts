@@ -215,6 +215,28 @@ describe("memory-query --dedup-check", () => {
     expect(existsSync(join(root, "mem", "usage"))).toBe(false);
   });
 
+  it("--input cuts long candidate summaries and stays under its size budget, naming the items left unchecked", async () => {
+    const words = "sqlite wal checkpoint stalls writers";
+    await seedLive(...Array.from({ length: 12 }, (_, i) => entry(`semantic/p/long-${i}`, `${words} ${"x".repeat(400)} ${i}`)));
+    const items = Array.from({ length: 40 }, (_, i) => ({ id: `fact-${i}`, q: words }));
+    const file = join(root, "dedup.json");
+    writeFileSync(file, JSON.stringify(items));
+    const out = await cli("memory-query", "--project", "p", "--dedup-check", "--input", file);
+    expect(Buffer.byteLength(out)).toBeLessThan(24_000);
+    expect(collapseMemariumFrames(out)).toBe("{\n[memarium recall omitted]\n}\n");
+    const batch = JSON.parse(out);
+    const k = batch.results.length;
+    expect(k).toBeGreaterThan(0);
+    expect(k).toBeLessThan(40);
+    expect(batch.results.map((r: { id: string }) => r.id)).toEqual(items.slice(0, k).map((it) => it.id));
+    expect(batch.unchecked).toEqual(items.slice(k).map((it) => it.id));
+    expect(batch.results[0].query).toBeUndefined(); // named by its id
+    const single = JSON.parse(await cli("memory-query", "--project", "p", "--dedup-check", "--q", words));
+    expect(batch.results[0].candidates.map((c: { id: string }) => c.id)).toEqual(single.candidates.map((c: { id: string }) => c.id));
+    expect(batch.results[0].candidates[0].summary).toBe(`${Array.from(single.candidates[0].summary).slice(0, 200).join("")}…`);
+    expect(single.candidates[0].summary.length).toBeGreaterThan(400); // the single check keeps it whole
+  });
+
   it("--input takes an empty list or { items }, compares global/user only for an unsynced cwd, and rejects bad input", async () => {
     await seedFacts();
     const file = join(root, "dedup.json");

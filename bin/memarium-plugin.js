@@ -9552,6 +9552,7 @@ function buildPreparePayload(opts = {}) {
   for (const e of Object.values(loadMemoryIndex(cfg.repoPath).entries)) {
     if (!e || typeof e !== "object") continue;
     const ep = e;
+    if (projectFilter && ep.project !== projectFilter) continue;
     if (ep.type === "episodic" && ep.status === "active" && typeof ep.project === "string" && typeof ep.id === "string") {
       (existingEpisodes[ep.project] ??= []).push(ep.id);
     }
@@ -12267,18 +12268,27 @@ async function memoryDedupBatchCmd(opts) {
   const project = opts.project?.trim() || resolveProjectFromCwd(opts.cwd ?? process.cwd(), cfg.repoPath);
   const view2 = resolveMemoryView(cfg.repoPath);
   const now2 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const results = items.map((it) => {
+  const tail = { decide: DEDUP_DECIDE, ...project === null ? { note: UNSCOPED_NOTE } : {} };
+  let room = BATCH_CHAR_BUDGET - Buffer.byteLength(framedJson("recall", { project, results: [], unchecked: items.map((it, i2) => it.id ?? `#${i2}`), ...tail }));
+  const results = [], unchecked = [];
+  for (const [i2, it] of items.entries()) {
     const query = it.q.trim();
     const type = isType(it.type ?? opts.type);
-    return {
-      ...it.id !== void 0 ? { id: it.id } : {},
-      query,
+    const r2 = {
+      ...it.id !== void 0 ? { id: it.id } : { query },
       ...type ? { type } : {},
-      candidates: dedupCandidates(view2, project, query, type, now2),
+      candidates: dedupCandidates(view2, project, query, type, now2).map((c3) => ({ ...c3, summary: clipSummary(c3.summary) })),
       ...query ? {} : { note: "pass q with the new item's title and summary" }
     };
-  });
-  const result = { project, results, decide: DEDUP_DECIDE, ...project === null ? { note: UNSCOPED_NOTE } : {} };
+    const size = Buffer.byteLength(JSON.stringify(r2)) + 1;
+    if (unchecked.length > 0 || size > room) {
+      unchecked.push(it.id ?? `#${i2}`);
+      continue;
+    }
+    results.push(r2);
+    room -= size;
+  }
+  const result = { project, results, ...unchecked.length > 0 ? { unchecked } : {}, ...tail };
   process.stdout.write(framedJson("recall", result));
   return result;
 }
@@ -12366,7 +12376,7 @@ async function memoryQueryCmd(opts) {
   }
   return payload;
 }
-var SECTIONS, SECTION_LIMIT, DEDUP_TOP_N, DEDUP_DECIDE, UNSCOPED_NOTE, BUMP_TOP_N;
+var SECTIONS, SECTION_LIMIT, DEDUP_TOP_N, DEDUP_DECIDE, BATCH_CHAR_BUDGET, BATCH_SUMMARY_MAX, clipSummary, UNSCOPED_NOTE, BUMP_TOP_N;
 var init_memory_query = __esm({
   "src/commands/memory-query.ts"() {
     "use strict";
@@ -12383,6 +12393,12 @@ var init_memory_query = __esm({
     SECTION_LIMIT = 10;
     DEDUP_TOP_N = 5;
     DEDUP_DECIDE = "Pick one for the item you are about to write. store: none of these says it; write it under a new id. update: one says the same thing with a value that changed; rewrite that entry under its id. merge: it adds to one of these; write the combined entry under that id. update and merge keep the entry's sourceSessions and add the session that shows the change. skip: one already covers it; write nothing (facts only, never an episodic). A core/procedural/pinned entry changes only through memory-propose.";
+    BATCH_CHAR_BUDGET = 24e3;
+    BATCH_SUMMARY_MAX = 200;
+    clipSummary = (s) => {
+      const cp = Array.from(s);
+      return cp.length > BATCH_SUMMARY_MAX ? cp.slice(0, BATCH_SUMMARY_MAX).join("") + "\u2026" : s;
+    };
     UNSCOPED_NOTE = "the cwd is not a synced project, so only global/user entries were compared; pass --project <slug>";
     BUMP_TOP_N = 5;
   }
