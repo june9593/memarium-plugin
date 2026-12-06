@@ -5,7 +5,7 @@ import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolve
 import { scoreMemories, usedIds } from "../memory/score.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
 import { renderPrimer } from "../memory/primer.js";
-import { memariumMarker } from "../spool/writer.js";
+import { framedJson, memariumMarker } from "../spool/writer.js";
 // R2 cold-storage valve — SHARED with `memory-query` (src/memory/cold-pass.ts).
 // `recall` is the PRIMARY task-recall path (/memarium-recall), so archival's
 // "a wrongly-archived memory resurfaces on demand" guarantee has to hold HERE,
@@ -155,7 +155,7 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
     type: s.entry.type,
     title: s.entry.title,
     summary: s.entry.summary,
-    score: s.score,
+    score: Math.round(s.score * 10) / 10,
     whyRecalled: s.whyRecalled,
     path: resolveEntryAbsPath(view, s.entry.id),
     updatedAt: s.entry.updatedAt,
@@ -212,7 +212,7 @@ export async function recallCmd(opts: RecallOptions): Promise<void> {
   // memory. The stdout frame is its first and last JSON member: still one JSON
   // document for machine readers.
   const start = memariumMarker("recall", "start"), end = memariumMarker("recall", "end");
-  process.stdout.write(JSON.stringify({ memarium: start, ...payload, memariumEnd: end }, null, 2) + "\n");
+  process.stdout.write(framedJson("recall", payload));
 
   // Human hint for cold storage → stderr (stdout stays a clean machine payload
   // for /memarium-recall). Same renderer memory-query uses, so the restore

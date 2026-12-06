@@ -226,6 +226,8 @@ describe("entityQueryCmd", () => {
     const { entityQueryCmd } = await import("../../src/commands/entity-query.js");
     await entityQueryCmd({ cwd: "/work/code-demo" });
     const payload = JSON.parse(stdout.join(""));
+    const { collapseMemariumFrames } = await import("../../src/spool/writer.js");
+    expect(collapseMemariumFrames(stdout.join(""))).toBe("{\n[memarium recall omitted]\n}\n");
     expect(payload.project).toBe("code-demo");
     expect(Array.isArray(payload.entities)).toBe(true);
     const ids = payload.entities.map((x: any) => x.entry.id);

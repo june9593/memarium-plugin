@@ -34,9 +34,9 @@ If `$VBP` is empty or not executable, tell the user to `/plugin install memarium
 "$VBP" memory-query --cwd "$(pwd)"
 ```
 
-Read the JSON payload:
-- `primer` — the compact per-project rollup. **Read this first; treat it as
-  already-known context.**
+Read the JSON payload. The SessionStart primer is already in your context, so
+the payload does not repeat it. Each section lists its top 10; `meta.truncated`
+counts what a section left out (narrow with `--q`, Step 2, or `--type`):
 - `core` — never-forget rules (project + global). Always honor.
 - `procedures` — how-to playbooks + gotchas for this project.
 - `semantic` — **trusted** project facts / architecture / decisions (these are the

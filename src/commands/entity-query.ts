@@ -7,6 +7,7 @@ import { loadMemoryIndex } from "../memory/index-store.js";
 import { isArchived } from "../memory/score.js";
 import { calendarDate } from "../memory/dates.js";
 import type { MemoryEntry } from "../memory/types.js";
+import { memariumMarker } from "../spool/writer.js";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 
@@ -131,5 +132,6 @@ export async function entityQueryCmd(opts: EntityQueryOptions): Promise<void> {
     payload.matchedEntities = matchedEntities;
   }
 
-  process.stdout.write(JSON.stringify(payload, null, 2) + "\n");
+  // Framed like recall, so a transcript that captured it collapses in the spool.
+  process.stdout.write(JSON.stringify({ memarium: memariumMarker("recall", "start"), ...payload, memariumEnd: memariumMarker("recall", "end") }, null, 2) + "\n");
 }

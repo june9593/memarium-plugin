@@ -41,6 +41,15 @@ export type MemariumFrameKind = "primer" | "recall";
 export function memariumMarker(kind: MemariumFrameKind, edge: "start" | "end"): string {
   return `<!-- memarium:${kind}:${edge} -->`;
 }
+/** One JSON object whose first and last members are the frame markers, each on
+ *  a line of its own (MARKER_LINE matches whole lines), and every other member
+ *  compact on one line between them. */
+export function framedJson(kind: MemariumFrameKind, payload: object): string {
+  const members = Object.entries(payload).filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)},`);
+  return ["{", `"memarium": "${memariumMarker(kind, "start")}",`, ...members,
+    `"memariumEnd": "${memariumMarker(kind, "end")}"`, "}", ""].join("\n");
+}
 const MARKER_LINE = /^(?:[ \t]*"\w+": ")?<!-- memarium:(primer|recall):(start|end) -->(?:",?)?[ \t]*\r?$/;
 export function collapseMemariumFrames(text: string): string {
   if (!text.includes("<!-- memarium:")) return text;

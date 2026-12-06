@@ -65,14 +65,17 @@ describe("memoryQueryCmd", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(fakeHome, { recursive: true, force: true }); });
 
-  it("emits layered context for the cwd project + renders primer (no _primer file write)", async () => {
+  it("emits framed layered context for the cwd project, without the SessionStart primer (no _primer file write)", async () => {
     const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    const { collapseMemariumFrames } = await import("../../src/spool/writer.js");
     await memoryQueryCmd({ cwd: "/work/code-demo" });
     const payload = JSON.parse(stdout.join(""));
     expect(payload.project).toBe("code-demo");
     expect(payload.core.map((x: any) => x.entry.id)).toContain("core/g");
     expect(payload.semantic.map((x: any) => x.entry.id)).toContain("semantic/code-demo/spool");
-    expect(payload.primer).toContain("# Project memory: code-demo");
+    // The hook already injected the primer; the payload no longer repeats it.
+    expect(payload.primer).toBeUndefined();
+    expect(collapseMemariumFrames(stdout.join(""))).toBe("{\n[memarium recall omitted]\n}\n");
     // P0b: query no longer persists the primer to memory/_primer/ (memory-primer
     // renders live from the merged view; a written file would be a stale snapshot).
     expect(existsSync(join(repo, "memory/_primer/code-demo.md"))).toBe(false);
@@ -129,12 +132,14 @@ describe("memoryQueryCmd", () => {
   it("empty-q query overlays usage onto ranking but never bumps", async () => {
     const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
     const { bumpUsage, loadUsage } = await import("../../src/memory/usage-store.js");
+    const spoolScore = async () => {
+      stdout.length = 0;
+      await memoryQueryCmd({ cwd: "/work/code-demo" }); // empty q
+      return JSON.parse(stdout.join("")).semantic.find((x: any) => x.entry.id === "semantic/code-demo/spool").score;
+    };
+    const before = await spoolScore();
     bumpUsage(repo, ["semantic/code-demo/spool"], "2026-06-18"); // seed count=1
-    stdout.length = 0;
-    await memoryQueryCmd({ cwd: "/work/code-demo" }); // empty q
-    const payload = JSON.parse(stdout.join(""));
-    const spool = payload.semantic.find((x: any) => x.entry.id === "semantic/code-demo/spool");
-    expect(spool.entry.accessCount).toBe(1); // overlay applied even on empty q
+    expect((await spoolScore()) - before).toBeCloseTo(0.5, 5); // overlay applied even on empty q (+0.5 per use)
     expect(loadUsage(repo)["semantic/code-demo/spool"].count).toBe(1); // but NOT bumped (still 1)
   });
 
@@ -297,8 +302,74 @@ describe("memoryQueryCmd", () => {
     const un = p.untrustedSemantic.map((x: any) => x.entry.id);
     expect(un).toContain("semantic/code-demo/u");
     expect(un).toContain("semantic/code-demo/k");
-    // and the primer only carries the trusted one
-    expect(p.primer).toContain("semantic/code-demo/t");
-    expect(p.primer).not.toContain("semantic/code-demo/u");
+    expect(p.untrustedSemantic.find((x: any) => x.entry.id === "semantic/code-demo/u").entry.trust).toBe("untrusted");
+  });
+
+  it("keeps conflicts to global/user and the resolved project, and to global/user when none resolves", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    const e = (id: string, scope: string, extra: object) => ({ id, type: "semantic", scope,
+      project: scope.startsWith("project:") ? scope.slice(8) : null, title: id, summary: "s", path: `memory/${id}.md`,
+      status: "active", confidence: 0.9, importance: 3, createdAt: "2026-06-01", updatedAt: "2026-06-01", validFrom: null,
+      validTo: null, sourceSessions: [], sourceCommits: [], sourceFiles: [], supersedes: null, entities: [],
+      trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null, ...extra });
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries: {
+      "semantic/code-demo/old": e("semantic/code-demo/old", "project:code-demo", { status: "superseded" }),
+      "semantic/other/old": e("semantic/other/old", "project:other", { status: "superseded" }),
+      "semantic/other/new": e("semantic/other/new", "project:other", { supersedes: "semantic/other/old" }),
+      "semantic/_global/expiring": e("semantic/_global/expiring", "global", { validTo: "2099-01-01" }),
+    } }));
+    const conflictIds = async (cwd: string) => {
+      stdout.length = 0;
+      await memoryQueryCmd({ cwd });
+      return JSON.parse(stdout.join("")).conflicts.map((x: any) => x.entry.id).sort();
+    };
+    expect(await conflictIds("/work/code-demo")).toEqual(["semantic/_global/expiring", "semantic/code-demo/old"]);
+    expect(await conflictIds("/work/unsynced")).toEqual(["semantic/_global/expiring"]);
+  });
+
+  it("brings an 11th, older conflict back with --q or --type", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    const e = (id: string, type: string, extra: object) => ({ id, type, scope: "project:code-demo", project: "code-demo",
+      title: id, summary: "s", path: `memory/${id}.md`, status: "active", confidence: 0.9, importance: 3,
+      createdAt: "2026-06-01", updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: [], sourceCommits: [],
+      sourceFiles: [], supersedes: null, entities: [], trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null, ...extra });
+    const recent = Array.from({ length: 10 }, (_, i) => e(`semantic/code-demo/old-${i}`, "semantic",
+      { status: "superseded", updatedAt: `2026-06-${String(10 + i)}` }));
+    const older = e("procedural/code-demo/rollback-window", "procedural",
+      { title: "staging rollback window", validTo: "2099-01-01", updatedAt: "2026-05-01" });
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1,
+      entries: Object.fromEntries([...recent, older].map((x) => [x.id, x])) }));
+    const conflictIds = async (opts: object) => {
+      stdout.length = 0;
+      await memoryQueryCmd({ cwd: "/work/code-demo", ...opts });
+      const p = JSON.parse(stdout.join(""));
+      return { ids: p.conflicts.map((x: any) => x.entry.id), truncated: p.meta.truncated.conflicts };
+    };
+    const all = await conflictIds({});
+    expect(all.ids).toHaveLength(10);
+    expect(all.ids).not.toContain(older.id);
+    expect(all.truncated).toBe(1);
+    expect((await conflictIds({ q: "rollback window" })).ids[0]).toBe(older.id);
+    expect((await conflictIds({ type: "procedural" })).ids).toEqual([older.id]);
+  });
+
+  it("caps each section at 10, counts the rest in meta.truncated, and keeps entries to their reading fields", async () => {
+    const { memoryQueryCmd } = await import("../../src/commands/memory-query.js");
+    const entries = Object.fromEntries(Array.from({ length: 12 }, (_, i) => {
+      const id = `semantic/code-demo/fact-${i}`;
+      return [id, { id, type: "semantic", scope: "project:code-demo", project: "code-demo", title: `fact ${i}`,
+        summary: "s", path: `memory/${id}.md`, status: "active", confidence: 0.9, importance: 3, createdAt: "2026-06-01",
+        updatedAt: "2026-06-01", validFrom: null, validTo: null, sourceSessions: ["s1"], sourceCommits: [], sourceFiles: [],
+        supersedes: null, entities: ["x"], trust: "trusted", originDevice: null, accessCount: 0, lastAccess: null }];
+    }));
+    writeFileSync(join(repo, ".memarium/index.memory.json"), JSON.stringify({ version: 1, entries }));
+    stdout.length = 0;
+    await memoryQueryCmd({ cwd: "/work/code-demo" });
+    const p = JSON.parse(stdout.join(""));
+    expect(p.semantic).toHaveLength(10);
+    expect(p.meta).toMatchObject({ total: 12, truncated: { semantic: 2 } });
+    expect(Object.keys(p.semantic[0].entry).sort()).toEqual(
+      ["id", "path", "scope", "status", "summary", "title", "trust", "type", "updatedAt"]);
+    expect(p.semantic[0].entry).toMatchObject({ path: "memory/semantic/code-demo/fact-0.md", trust: "trusted" });
   });
 });
