@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.24.2 — 2026-12-06
+
+### Retro dedup reads the five closest entries, not the whole store
+
+- The in-session retro skill checks for an existing entry with
+  `memory-query --dedup-check`, which returns at most five candidates with a
+  store / update / merge / skip choice and records no usage. It used to run
+  `memory-query --q`, which printed every eligible entry of the project (129 KB
+  at 200 memories, 2.5 MB at 2,000), so the Bash output limit cut it off before
+  the semantic and episodic sections.
+
+### memory-query: bounded, scoped and framed
+
+- Each section (`core`, `procedures`, `semantic`, `untrustedSemantic`,
+  `episodes`, `conflicts`) lists at most 10 entries, and `meta.truncated` counts
+  what each section left out. The `primer` field is removed, since the
+  SessionStart hook already injects the primer. Entries keep `id`, `type`,
+  `scope`, `title`, `summary`, `path`, `status`, `trust` and `updatedAt`, plus
+  `supersedes` / `validTo` when set; scores are rounded to one decimal.
+- `conflicts` is scoped like the other sections: global and user entries plus
+  the resolved project's own. It used to list superseded and time-bounded
+  entries of every project in the store. With no resolved project it lists
+  global and user entries only.
+- `memory-query` (including `--dedup-check`), `entity-query` and `qa-query` frame
+  their JSON like `recall`, so a transcript that captured them renders as
+  `[memarium recall omitted]` instead of feeding old memory back to the digest.
+
+### recall: compact output
+
+- `recall` prints compact JSON, one top-level member per line, with the frame
+  markers on lines of their own; scores are rounded to one decimal. Ranking, ids
+  and every other field are unchanged.
+
+### Spool scan: unchanged sources are not parsed again
+
+- A file that is the source of exactly one indexed session, with the same mtime
+  and content hash and its rendered `.md` on disk, is passed over without
+  parsing it, and `index.json` is not rewritten when nothing was imported or
+  removed. A zero-change rescan of 136 MB of transcripts drops from about 540 ms
+  to 140 ms. In project mode, another project's unchanged session is counted as
+  filtered without being parsed.
+- A session whose rendered `.md` is missing is rendered again, as the npm CLI's
+  `hasUnchanged` already does.
+
+### Stop hook and dependencies
+
+- `MEMARIUM_RETRO_HOOK=0` now ends the Stop hook before Node starts: about 5 ms
+  per turn instead of about 50 ms.
+- The plugin reads `config.json` through its own minimal type and keeps its own
+  copy of the `~/.vibebook` → `~/.memarium` migration; the unused
+  `_shared/config.ts` and `_shared/device.ts` copies are removed. zod and chalk
+  are no longer dependencies, and the bundle shrinks from 780 KB to 626 KB.
+
 ## 0.24.1 — 2026-12-06
 
 ### Digest: one dense entry per topic, hard rules routed to core
