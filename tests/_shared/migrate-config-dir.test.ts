@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { migrateLegacyConfigDir } from "../../src/_shared/config.js";
+import { migrateLegacyConfigDir } from "../../src/spool/plugin-config.js";
 
-describe("migrateLegacyConfigDir (mirror of npm canonical)", () => {
+describe("migrateLegacyConfigDir (plugin copy of the npm CLI's)", () => {
   let home: string;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "vbp-cfgmig-"));

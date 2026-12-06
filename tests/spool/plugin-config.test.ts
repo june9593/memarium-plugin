@@ -18,9 +18,7 @@ describe("readPluginConfig", () => {
 
   it("returns a default config (repoPath = ~/.memarium/session-repo) when config.json is absent", () => {
     const cfg = readPluginConfig();
-    expect(cfg.repoPath).toBe(join(fakeHome, ".memarium/session-repo"));
-    expect(cfg.digestEnabled).toBe(true);
-    expect(cfg.runner).toBe("claude-cli");
+    expect(cfg).toEqual({ repoPath: join(fakeHome, ".memarium/session-repo"), repoUrl: "", deviceBranch: "" });
   });
 
   it("does NOT write config.json on first read (plugin is borrowed-tenant)", () => {
