@@ -12,10 +12,19 @@ describe("scanLeaks — machine-specific paths + secrets are blocking; SHAs/emai
     expect(hasBlockingLeak("open C:\\users\\alice\\proj\\x.ts")).toBe(true);
     expect(hasBlockingLeak("cd " + ["", "users", "alice"].join("/"))).toBe(true);
     // forward-slash Windows form (Node/tools normalize to this) is caught by the
-    // Unix branch — the `:` before `/home/` clears the (?<![\w/]) anchor
+    // Unix branch — the `:` before the Users segment clears the (?<![\w/]) anchor
     expect(hasBlockingLeak(["C:", "Users", "alice", "project"].join("/"))).toBe(true);
     // a non-Users Windows drive path is NOT a home path
     expect(hasBlockingLeak("build output at D:\\Projects\\repo\\dist")).toBe(false);
+  });
+
+  it("blocks a macOS home path under the Users directory (fictional user)", () => {
+    const mac = ["", "Users", "alice"].join("/");
+    expect(hasBlockingLeak(`the fix is in ${mac}/repo/apps/x.py near line 40`)).toBe(true);
+    expect(hasBlockingLeak(`open file://${mac}/notes.txt`)).toBe(true);
+    expect(hasBlockingLeak(`cd ${mac}`)).toBe(true);
+    expect(scanLeaks(`see ${mac}/proj/y.ts`).find((h) => h.kind === "home-path")?.sample).toBe(mac);
+    expect(hasBlockingLeak(`the file is src${mac}/x.ts`)).toBe(false);
   });
 
   it("does NOT flag repo-relative paths (those are the desired form)", () => {

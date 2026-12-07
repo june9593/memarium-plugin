@@ -55,6 +55,19 @@ A Claude Code plugin that gives an AI coding agent **long-term memory it can tru
 
 Self-contained: no extra CLI required, no cloud service, your data stays local and human-readable.
 
+**Alongside Claude Code's auto memory.** Claude Code's built-in auto memory (on by default) keeps notes Claude writes for itself in `~/.claude/projects/<project>/memory/`, on one machine. memarium does not replace it, and the two run side by side. memarium adds cross-device sync through your own Git repo (with the optional CLI), one store for Claude Code, Copilot Chat, and Codex history, and two checks that are on by default: changes to protected memory (`core`, `procedural`, `pinned`, and trust elevation) wait for your approval, and a direct update to an ordinary current fact must cite verified session evidence newer than what the fact already cites; without it, the change can be queued for review instead.
+
+### Install
+
+Requires Node.js 20 or later on `PATH`: the hooks and skills run the bundled CLI with `node`.
+
+```text
+/plugin marketplace add june9593/memarium-plugin
+/plugin install memarium
+```
+
+Open any Claude Code session and run `/memarium` to digest your local Claude Code, Copilot Chat, and Codex sessions; a new session afterward auto-loads the project primer.
+
 ### The Memory OS (built in layers)
 
 | Layer | What it adds |
@@ -90,10 +103,10 @@ memarium is deliberately grounded in published research and a clear set of trade
 | **Relevance scorer** = recency + importance + relevance | **Generative Agents** (Park et al., 2023) — the memory-stream retrieval function; **BM25** (Robertson & Zaragoza, 2009) for IDF weighting and length normalisation | A simple, explainable, well-validated ranking signal. |
 | **Scorer regression eval** | **LongMemEval** (Wu et al., 2024) — long-term memory benchmark for chat assistants | Inspiration for the ability axes (info-extraction, multi-session, temporal, knowledge-update, abstention), which are exercised against a fixture corpus to catch scorer regressions — not a benchmark of real-corpus recall (measured separately below). |
 | **Markdown-first, local, git-synced, no vector DB** | A deliberate counter-position to vector/graph memory stacks like **mem0**, **Letta / MemGPT**, **Zep / Graphiti**, **A-MEM** | Auditability and ownership: memory is human-readable, diff-able, and version-controlled. The cost — lexical retrieval, IDF-weighted but without embeddings — is a known trade-off (see [Limitations](#limitations--roadmap)). |
-| **Memory-PR governance gate** | (novel) — most memory frameworks let the agent self-edit long-term memory freely | Governance: long-term, behavior-shaping memory changes get human review before they persist. |
+| **Memory-PR governance gate** | Enabled by default — most memory frameworks let the agent self-edit long-term memory freely | Governance: long-term, behavior-shaping memory changes get human review before they persist. |
 | **Entity wiki + distilled Q&A** | Personal-knowledge-base / Zettelkasten practice (linked atomic notes) | A reverse-index synthesis layer on top of episodic memories. |
 
-> **Honest positioning:** the taxonomy, scorer, and governance gate are aligned with — and in places ahead of — mainstream agent-memory tooling. The CI harness is a regression guard; retrieval quality is measured separately on a trimmed public LongMemEval slice and on the author's private corpus (numbers and limits below). The one intentional gap is **lexical-only retrieval** (no embeddings/graph): a paraphrase that shares no words with a memory still misses. See the roadmap below for how we plan to close it without giving up auditability.
+> **Honest positioning:** the taxonomy, scorer, and governance gate follow the established designs cited above. The CI harness is a regression guard; retrieval quality is measured separately on a trimmed public LongMemEval slice and on the author's private corpus (numbers and limits below). The one intentional gap is **lexical-only retrieval** (no embeddings/graph): a paraphrase that shares no words with a memory still misses. See the roadmap below for how we plan to close it without giving up auditability.
 
 ### Retrieval & runtime numbers
 
@@ -101,13 +114,15 @@ Retrieval stage only: Recall@5 and MRR of the ranked list, with no LLM in the lo
 
 | Set (size) | Source | memarium 0.23.1 R@5 · MRR | Plain BM25 R@5 · MRR |
 |---|---|---|---|
-| LongMemEval slice: 20 scored questions | Public: LongMemEval-cleaned (MIT) | **0.95 · 0.96** (0.88 · 0.92 before IDF) | 0.95 · 0.93 |
-| Frozen workspace snapshot: 56 memories, 8 Q&A, 7 entities; 45 scored queries | Author's private data | **0.98 · 0.90** | 0.91 · 0.89 |
-| Synthetic Chinese / mixed set: 60 memories, 43 queries | Author's private fixture | **0.95 · 0.92** | 0.98 · 0.93 |
+| LongMemEval slice: 20 scored questions | Public: LongMemEval-cleaned (MIT) | 0.95 · 0.96 (0.88 · 0.92 before IDF) | 0.95 · 0.93 |
+| Frozen workspace snapshot: 56 memories, 8 Q&A, 7 entities; 45 scored queries | Author's private data | 0.98 · 0.90 | 0.91 · 0.89 |
+| Synthetic Chinese / mixed set: 60 memories, 43 queries | Author's private fixture | 0.95 · 0.92 | 0.98 · 0.93 |
+
+The sets are small, so a few points either way is noise: read the table as parity with plain BM25, not a lead.
 
 - **LongMemEval slice.** This slice evaluates retrieval only. It samples 30 questions (10 knowledge-update, 10 temporal-reasoning, 10 abstention) from `longmemeval_s_cleaned.json`; the 10 abstention questions are excluded as in the official protocol, leaving 20 scored. Sessions keep only user turns and evidence turns (about 13% of the text), and gold counts only answer sessions with evidence, so these numbers compare retrievers on this slice and are not comparable with published LongMemEval results. IDF moved temporal-reasoning R@5 from 0.80 to 0.90 and knowledge-update from 0.95 to 1.00.
 - **Runtime** (30 days of the author's own Claude Code logs, Nov–Dec 2026; private). The SessionStart hook (primer) runs in p50 0.17 s, and the first request of a retro continuation reads p50 99.7% of its input tokens from the prompt cache. Replayed on 98 sessions and 723 human turns, `MEMARIUM_RETRO_MIN_CALLS=10` removes 40% of Stop retro prompts and 42% of the empty ones, and keeps 31 of the 41 prompts that ended in a `memory-write` or `memory-propose` success receipt (an empty prompt is one without such a receipt).
-- **Tests.** A deterministic vitest suite runs offline against temporary stores and local Git remotes: 100 test files, 1,334 tests passing, 2 skipped.
+- **Tests.** A deterministic vitest suite runs offline against temporary stores and local Git remotes: 102 test files, 1,367 tests passing, 2 skipped.
 
 ### Commands & skills
 
@@ -135,14 +150,7 @@ assessment off; the SessionStart primer keeps working.
 **Underlying `bin/memarium-plugin.js` subcommands** (the skills call these; pure I/O, no LLM):
 `memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `memory-evidence` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`.
 
-### Install
-
-```text
-/plugin marketplace add june9593/memarium-plugin
-/plugin install memarium
-```
-
-Open any Claude Code session and run `/memarium` to digest your local Claude Code, Copilot Chat, and Codex sessions; a new session afterward auto-loads the project primer.
+### Session titles
 
 When a provider stores its own session title, memarium uses it for the rendered
 name and filename (`Copilot customTitle`, `Codex thread_name`); otherwise it
@@ -217,6 +225,19 @@ PRs welcome. Open an issue first for changes beyond typos. Before submitting, ru
 
 独立运行:不需要额外 CLI、不需要云服务,数据全部留在本地、人类可读。
 
+**与 Claude Code 内置 auto memory 的关系。** Claude Code 内置的 auto memory(默认开启)把 Claude 自己记的笔记存在 `~/.claude/projects/<project>/memory/`,只在本机。memarium 不取代它,两者可以同时开着。memarium 另外提供:借助你自己的 Git 仓库跨设备同步(需可选的 CLI);把 Claude Code、Copilot Chat、Codex 的历史放进同一个库;以及两道默认开启的检查 —— 受保护记忆(`core`、`procedural`、`pinned` 以及信任提升)的改动要等你批准;直接更新一条普通现行事实时,必须引用经核实、且比该事实已有证据更新的会话证据,缺少这类证据的改动可以改为排队等人审。
+
+### 安装
+
+需要 `PATH` 上有 Node.js 20 或更高版本:hook 和 skill 用 `node` 运行打包好的 CLI。
+
+```text
+/plugin marketplace add june9593/memarium-plugin
+/plugin install memarium
+```
+
+开任何 Claude Code 会话跑 `/memarium` 整理本机的 Claude Code、Copilot Chat 与 Codex 会话;之后新会话会自动加载项目 primer。
+
 ### Memory OS(分层构建)
 
 | 层 | 加了什么 |
@@ -252,10 +273,10 @@ memarium 刻意建立在公开研究和清晰的取舍之上,而不是凭空发�
 | **打分器** = recency + importance + relevance | **Generative Agents**(Park 等, 2023)的 memory-stream 召回函数;IDF 加权与长度归一借鉴 **BM25**(Robertson & Zaragoza, 2009) | 简单、可解释、被验证过的排序信号。 |
 | **Scorer 回归评估** | **LongMemEval**(Wu 等, 2024)长期记忆基准 | 借鉴其能力维度(信息抽取/多会话/时序/知识更新/弃答),在 fixture 语料上跑来防 scorer 回归 —— 不是真实语料召回的基准(真实数据上的召回另见下方实测)。 |
 | **markdown 优先、本地、git 同步、不用向量库** | 对 **mem0**、**Letta / MemGPT**、**Zep / Graphiti**、**A-MEM** 这类向量/图记忆栈的刻意反向选择 | 可审计、可拥有:记忆人类可读、可 diff、可版本控制。代价是词法召回(有 IDF 加权,但没有 embedding)—— 一个已知取舍(见[局限](#局限与路线图))。 |
-| **memory-PR 治理门禁** | (新)—— 多数记忆框架让 agent 自由自改长期记忆 | 治理:会长期影响行为的记忆改动落库前先经人审。 |
+| **memory-PR 治理门禁** | 默认开启 —— 多数记忆框架让 agent 自由自改长期记忆 | 治理:会长期影响行为的记忆改动落库前先经人审。 |
 | **entity wiki + 精炼 Q&A** | 个人知识库 / Zettelkasten 实践(链接式原子笔记) | 在 episodic 记忆之上的反向索引综合层。 |
 
-> **如实定位:** 分类法、打分器、治理门禁与主流 agent 记忆工具持平,有些地方还领先。CI 里的评估 harness 是回归护栏;检索效果另外在精简过的公开 LongMemEval 切片和作者的私有语料上实测(数字和局限见下)。唯一刻意的缺口是**纯词法召回**(没有 embedding / 图):和记忆没有共同词的换说法查询仍会漏掉。路线图里写了如何在不放弃可审计的前提下补上它。
+> **如实定位:** 分类法、打分器、治理门禁沿用上表所列的成熟做法。CI 里的评估 harness 是回归护栏;检索效果另外在精简过的公开 LongMemEval 切片和作者的私有语料上实测(数字和局限见下)。唯一刻意的缺口是**纯词法召回**(没有 embedding / 图):和记忆没有共同词的换说法查询仍会漏掉。路线图里写了如何在不放弃可审计的前提下补上它。
 
 ### 检索与运行实测
 
@@ -263,13 +284,15 @@ memarium 刻意建立在公开研究和清晰的取舍之上,而不是凭空发�
 
 | 测试集(规模) | 来源 | memarium 0.23.1 R@5 · MRR | 纯 BM25 R@5 · MRR |
 |---|---|---|---|
-| LongMemEval 切片:20 道计分题 | 公开:LongMemEval-cleaned(MIT) | **0.95 · 0.96**(加 IDF 前 0.88 · 0.92) | 0.95 · 0.93 |
-| 冻结的真实工作区快照:56 条记忆、8 条问答、7 个实体;45 条计分查询 | 作者私有数据 | **0.98 · 0.90** | 0.91 · 0.89 |
-| 合成中文 / 中英混合集:60 条记忆、43 条查询 | 作者私有 fixture | **0.95 · 0.92** | 0.98 · 0.93 |
+| LongMemEval 切片:20 道计分题 | 公开:LongMemEval-cleaned(MIT) | 0.95 · 0.96(加 IDF 前 0.88 · 0.92) | 0.95 · 0.93 |
+| 冻结的真实工作区快照:56 条记忆、8 条问答、7 个实体;45 条计分查询 | 作者私有数据 | 0.98 · 0.90 | 0.91 · 0.89 |
+| 合成中文 / 中英混合集:60 条记忆、43 条查询 | 作者私有 fixture | 0.95 · 0.92 | 0.98 · 0.93 |
+
+这些集合都很小,几个点的差异在噪声范围内:这张表说明与纯 BM25 大体持平,不说明领先。
 
 - **LongMemEval 切片。** 本切片仅评估检索。它从 `longmemeval_s_cleaned.json` 抽 30 题(知识更新、时序推理、弃答各 10 题),按官方做法排除 10 道弃答题,余 20 道计分。每个会话只保留用户轮和证据轮(约 13% 的文本),gold 只算含证据的答案会话,所以这些数字只用于在这个切片上比较检索方案,不能和公开发表的 LongMemEval 成绩直接比。加 IDF 后,时序推理题 R@5 从 0.80 升到 0.90,知识更新题从 0.95 升到 1.00。
 - **运行开销**(作者自己 30 天的 Claude Code 日志,2026 年 11–12 月;私有)。SessionStart hook(primer)耗时 p50 0.17 秒;retro 续跑的首个请求有 p50 99.7% 的输入 token 读自 prompt cache。按 98 个会话、723 个人类回合回放:`MEMARIUM_RETRO_MIN_CALLS=10` 让 Stop retro 的提示减少 40%、空转减少 42%,并保留 41 个有 `memory-write` 或 `memory-propose` 成功回执的提示中的 31 个(空转指没有这类回执的提示)。
-- **测试。** 确定性的 vitest 套件在临时存储和本地 Git 远端上离线运行:100 个测试文件,1,334 项通过,2 项跳过。
+- **测试。** 确定性的 vitest 套件在临时存储和本地 Git 远端上离线运行:102 个测试文件,1,367 项通过,2 项跳过。
 
 ### 命令与 skills
 
@@ -295,14 +318,7 @@ SessionStart primer 不受影响。
 **底层 `bin/memarium-plugin.js` 子命令**(skills 调用;纯 I/O,不调 LLM):
 `memory-write` · `memory-query` · `memory-index` · `memory-primer` · `entity-write` · `entity-query` · `entity-index` · `qa-write` · `qa-query` · `qa-index` · `memory-lint` · `memory-propose` · `memory-diff` · `memory-approve` · `memory-reject` · `memory-evidence` · `recall` · `skip-write` · `list-projects` · `status` · `prepare`。
 
-### 安装
-
-```text
-/plugin marketplace add june9593/memarium-plugin
-/plugin install memarium
-```
-
-开任何 Claude Code 会话跑 `/memarium` 整理本机的 Claude Code、Copilot Chat 与 Codex 会话;之后新会话会自动加载项目 primer。
+### 会话标题
 
 如果来源保存了自己的会话标题,memarium 会优先用它生成渲染名称和文件名
 (`Copilot customTitle`、`Codex thread_name`);否则回退到第一条真实用户消息。

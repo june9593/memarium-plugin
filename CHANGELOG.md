@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.25.1 — 2026-12-07
+
+### Hooks run the bundled CLI directly
+
+- `hooks/hooks.json` calls `node "${CLAUDE_PLUGIN_ROOT}/bin/memarium-plugin.js"`
+  for SessionStart (`session-start`) and Stop (`retro-gate`), each with a 10 s
+  timeout. The bash wrappers `hooks/session-start.sh` and `hooks/session-end.sh`
+  are removed, so the hooks need only Node.js 20 or later.
+- SessionStart still prints the framed project primer on `startup`, `resume`,
+  `clear` and `compact`. A project with no memory now gets one framed line saying
+  that `/memarium` can build it, instead of no output.
+- Stop keeps its contract: at most one `{"decision":"block"}` line, silent when
+  `stop_hook_active` is set or `MEMARIUM_RETRO_HOOK=0`, exit 0 on every path.
+  The off switch now returns before reading stdin. The Stop matcher, which Stop
+  events ignore, is removed.
+
+### Skills
+
+- The `memarium-recall` and `memarium-retro` descriptions say what each skill
+  does and when to use it, in the third person. Recall's drops from 1,294 to 331
+  characters; its reason to run recall before `git log` moves into the body.
+- `/memarium` lists its Never rules first and moves global mode, the P3 reader
+  fan-out and the optional P6–P7 entity and Q&A steps to `references/`. The main
+  body is 4,811 cl100k tokens, under the 5,000 kept after compaction.
+
+### Packaging, tests and docs
+
+- `commander` and `simple-git` move to `devDependencies`: esbuild already inlines
+  them into `bin/memarium-plugin.js`, so installs need no production
+  dependencies. The locked packages and versions are unchanged.
+- The leak scanner's macOS home-path branch has direct tests again, built from a
+  fictional user name, and its comments describe that branch correctly.
+- CI (`.github/workflows/ci.yml`) runs `npm ci`, the build, a check that the
+  committed bundle matches it, and the test suite on Node 20.
+- README, in both languages: Node.js 20 prerequisite, Install moved up, how
+  memarium runs beside Claude Code's auto memory, the two default-on memory
+  gates, and no claim of leading other tools or plain BM25. `plugin.json` gains
+  `author`, `homepage` and `repository`; `.gitignore` covers `.claude/` and
+  `.superpowers/`.
+
 ## 0.25.0 — 2026-12-06
 
 Measured on synthetic isolated stores (L = 2,000 memories plus a cross-device

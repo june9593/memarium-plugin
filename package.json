@@ -1,6 +1,6 @@
 {
   "name": "memarium-plugin",
-  "version": "0.25.0",
+  "version": "0.25.1",
   "description": "Memarium Claude Code plugin: digest Claude Code, Copilot Chat, and Codex sessions into a per-project typed Memory OS (episodic / semantic / procedural / core memory, entity wiki, distilled Q&A), and recall it before new work. Standalone — works without the memarium npm CLI.",
   "type": "module",
   "license": "MIT",
@@ -33,13 +33,11 @@
     "test:watch": "vitest",
     "dev": "tsx src/plugin-cli.ts"
   },
-  "dependencies": {
-    "commander": "^12.1.0",
-    "simple-git": "^3.25.0"
-  },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "commander": "^12.1.0",
     "esbuild": "^0.21.0",
+    "simple-git": "^3.25.0",
     "typescript": "^5.5.0",
     "tsx": "^4.19.0",
     "vitest": "^2.1.0"

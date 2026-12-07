@@ -210,6 +210,7 @@ function readTailLines(path: string, cap: number): string[] {
  *  wedge the stop flow. */
 export async function retroGateCmd(): Promise<void> {
   try {
+    if (process.env.MEMARIUM_RETRO_HOOK === "0") return; // off switch: read nothing
     // Hooks always pipe JSON; guard against an interactive TTY so a manual run
     // can't hang on a blocking stdin read.
     if (process.stdin.isTTY) return;

@@ -10044,7 +10044,7 @@ var init_leak_scan = __esm({
       // home path). The username segment ends at a slash/whitespace/quote OR
       // end-of-string, so a terminal path like `/home/alice` (no trailing slash) is
       // still caught. Case-insensitive: Windows and macOS filesystems are
-      // case-insensitive, so `C:\users\…` / `/home/…` must not slip past.
+      // case-insensitive, so `C:\users\…` or a lowercase macOS Users path must not slip past.
       { kind: "home-path", severity: "high", re: /(?<!\w)(?:\/(?:Users|home)\/[^/\s'")]+|[A-Za-z]:\\Users\\)/i },
       // Secret-shaped tokens: OpenAI sk-/sk-proj-, GitHub PAT, Slack xox*, AWS AKIA, a
       // JWT, a PEM key. The `\b` before the group anchors the prefix (so hyphenated
@@ -12567,24 +12567,28 @@ var init_body = __esm({
 // src/commands/memory-primer.ts
 var memory_primer_exports = {};
 __export(memory_primer_exports, {
+  cwdPrimer: () => cwdPrimer,
   memoryPrimerCmd: () => memoryPrimerCmd
 });
 async function memoryPrimerCmd(opts) {
+  const primer = cwdPrimer(opts.cwd);
+  if (primer.trim()) process.stdout.write(primer);
+}
+function cwdPrimer(cwd = process.cwd()) {
   try {
     const cfg = readPluginConfig();
-    const cwd = opts.cwd ?? process.cwd();
     const spool = loadIndex(cfg.repoPath);
     const project = resolveProjectFromCwdWithIndex(cwd, spool.entries);
-    if (!project) return;
+    if (!project) return "";
     const view2 = resolveMemoryView(cfg.repoPath);
-    const primer = renderPrimer(project, Object.values(view2.entries), {
+    return renderPrimer(project, Object.values(view2.entries), {
       compact: true,
       maxChars: HOOK_PRIMER_MAX_CHARS,
       coreBody: bodyLoader(view2),
       sessionTimes: loadSessionTimes(cfg.repoPath, { localIndex: spool })
     });
-    if (primer.trim()) process.stdout.write(primer);
   } catch {
+    return "";
   }
 }
 var init_memory_primer = __esm({
@@ -12597,6 +12601,42 @@ var init_memory_primer = __esm({
     init_source_resolver();
     init_primer();
     init_body();
+  }
+});
+
+// src/commands/session-start.ts
+var session_start_exports = {};
+__export(session_start_exports, {
+  sessionStartCmd: () => sessionStartCmd,
+  sessionStartText: () => sessionStartText
+});
+function sessionStartText(primer) {
+  const body = primer.trim() ? `## \u{1F4D3} Project memory (memarium)
+
+${primer.replace(/\n+$/, "")}
+
+### Recall before you dig in
+${RECALL_NOTE}
+` : `${NO_MEMORY_NOTE}
+`;
+  return `${memariumMarker("primer", "start")}
+${body}${memariumMarker("primer", "end")}
+`;
+}
+async function sessionStartCmd() {
+  try {
+    process.stdout.write(sessionStartText(cwdPrimer()));
+  } catch {
+  }
+}
+var RECALL_NOTE, NO_MEMORY_NOTE;
+var init_session_start = __esm({
+  "src/commands/session-start.ts"() {
+    "use strict";
+    init_memory_primer();
+    init_writer();
+    RECALL_NOTE = 'This primer is automatic context, not a ranked recall query. Before exploring a relevant new task or prior decision, invoke the Skill tool with skill: "memarium:memarium-recall" to surface matching episodes, decisions and dead ends. For broader project context, use skill: "memarium:memarium-context". Reuse recall already done for the same task. Project facts and procedures are listed by title only; recall returns their summaries and the paths to their full bodies.';
+    NO_MEMORY_NOTE = "memarium has no memory for this project yet. If the user wants it, /memarium builds it from this project's past sessions.";
   }
 });
 
@@ -13104,6 +13144,7 @@ function readTailLines(path, cap) {
 }
 async function retroGateCmd() {
   try {
+    if (process.env.MEMARIUM_RETRO_HOOK === "0") return;
     if (process.stdin.isTTY) return;
     let raw = "";
     try {
@@ -17441,9 +17482,13 @@ async function run(argv) {
     if (opts.input !== void 0 && opts.q !== void 0) throw new Error("memory-query: pass --q or --input, not both");
     await (!opts.dedupCheck ? memoryQueryCmd2(opts) : opts.input !== void 0 ? memoryDedupBatchCmd2({ ...opts, input: opts.input }) : memoryDedupCheckCmd2(opts));
   });
-  program2.command("memory-primer").description("Read-only: print the cwd project's primer markdown (used by the SessionStart hook). Never writes, always exits 0.").option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())").action(async (opts) => {
+  program2.command("memory-primer").description("Read-only: print the cwd project's primer markdown. Never writes, always exits 0.").option("--cwd <path>", "treat this dir as the user's cwd (default: process.cwd())").action(async (opts) => {
     const { memoryPrimerCmd: memoryPrimerCmd2 } = await Promise.resolve().then(() => (init_memory_primer(), memory_primer_exports));
     await memoryPrimerCmd2({ cwd: opts.cwd });
+  });
+  program2.command("session-start").description("SessionStart hook: print the framed cwd project primer, or one line when the project has no memory yet. Read-only, always exits 0.").action(async () => {
+    const { sessionStartCmd: sessionStartCmd2 } = await Promise.resolve().then(() => (init_session_start(), session_start_exports));
+    await sessionStartCmd2();
   });
   program2.command("retro-gate").description("Read-only advisory Stop gate: inspect current-turn tool results and bounded Bash mutation evidence; request one retro assessment unless already prompted, captured or declined. Never forces a memory write or calls an LLM; malformed input is nonblocking.").action(async () => {
     const { retroGateCmd: retroGateCmd2 } = await Promise.resolve().then(() => (init_retro_gate(), retro_gate_exports));

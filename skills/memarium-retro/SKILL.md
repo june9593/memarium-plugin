@@ -1,6 +1,6 @@
 ---
 name: memarium-retro
-description: Capture the reusable insight from THIS session into memarium typed memory, in-session. Invoke PROACTIVELY at task end — after code changes, architectural decisions, debugging, or non-trivial problem solving — do not wait for the user to ask. This is the lightweight live counterpart to the batch `/memarium` digest.
+description: Saves the reusable insight from the current session as memarium typed memory. Use at the end of a task that produced a decision, a fix, a debugging lesson or another non-trivial finding. The lightweight in-session counterpart to the batch /memarium digest.
 ---
 
 # memarium retro — in-session memory capture
