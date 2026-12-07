@@ -133,17 +133,15 @@ describe("plugin autonomy (no npm CLI, no ~/.memarium/ at start)", () => {
 
   it("scans VS Code Copilot Chat sessions too (regression guard for 0.1.4 bug)", async () => {
     // Plant 1 Claude Code session AND 1 Copilot Chat session.
-    // Copilot's defaultStorageRoot() on macOS is:
-    //   <HOME>/Library/Application Support/Code/User/workspaceStorage/
+    // Copilot's defaultStorageRoot() is platform-specific: <HOME>/Library/Application
+    // Support (macOS), AppData/Roaming (Windows) or .config (Linux), then Code/User/workspaceStorage.
     // Use the legacy `chatSessions/<id>.json` format — minimal valid input.
     writeFakeJsonl(join(claudeProjectsDir, "-home-test-code-src"), "claude-ses", "/home/test/code/src");
 
     const wsHash = "abc123def456"; // workspace hash; arbitrary
-    const wsDir = join(
-      fakeHome,
-      "Library/Application Support/Code/User/workspaceStorage",
-      wsHash,
-    );
+    const appData = process.platform === "darwin" ? "Library/Application Support"
+      : process.platform === "win32" ? "AppData/Roaming" : ".config";
+    const wsDir = join(fakeHome, appData, "Code/User/workspaceStorage", wsHash);
     mkdirSync(join(wsDir, "chatSessions"), { recursive: true });
     // workspace.json points the Copilot session at our project cwd, so the
     // adapter's project slugification matches the Claude session's project.
