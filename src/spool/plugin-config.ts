@@ -50,12 +50,13 @@ export function migrateLegacyConfigDir(): void {
   } catch { /* best-effort */ }
 }
 
-export function readPluginConfig(): PluginConfig {
+export function readPluginConfig(opts: { migrate?: boolean } = {}): PluginConfig {
   // Borrowed-tenant users may still have data under the pre-rename ~/.vibebook/.
   // Migrate it to ~/.memarium/ before we look for config.json (best-effort).
   // Sandbox runs (MEMARIUM_DIR set) must never trigger the real ~/.vibebook →
-  // ~/.memarium migration — skip it there.
-  if (!process.env.MEMARIUM_DIR) migrateLegacyConfigDir();
+  // ~/.memarium migration — skip it there. `migrate: false` is for callers that
+  // must never write, such as the per-prompt recall hook.
+  if (opts.migrate !== false && !process.env.MEMARIUM_DIR) migrateLegacyConfigDir();
   if (!existsSync(configPath())) return defaultPluginConfig();
   try {
     const raw = readFileSync(configPath(), "utf8");
