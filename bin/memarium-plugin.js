@@ -4408,7 +4408,7 @@ var require_src2 = __commonJS({
     var fs_1 = __require("fs");
     var debug_1 = __importDefault(require_src());
     var log = debug_1.default("@kwsites/file-exists");
-    function check(path, isFile, isDirectory) {
+    function check(path, isFile, isDirectory2) {
       log(`checking %s`, path);
       try {
         const stat = fs_1.statSync(path);
@@ -4416,7 +4416,7 @@ var require_src2 = __commonJS({
           log(`[OK] path represents a file`);
           return true;
         }
-        if (stat.isDirectory() && isDirectory) {
+        if (stat.isDirectory() && isDirectory2) {
           log(`[OK] path represents a directory`);
           return true;
         }
@@ -12628,7 +12628,7 @@ __export(prompt_recall_exports, {
   promptRecallCmd: () => promptRecallCmd,
   promptRecallText: () => promptRecallText
 });
-import { readFileSync as readFileSync16 } from "node:fs";
+import { readFileSync as readFileSync16, statSync as statSync3 } from "node:fs";
 function isTrivialPrompt(prompt) {
   const t2 = prompt.trim();
   if (t2 === "" || SLASH_COMMAND.test(t2)) return true;
@@ -12650,9 +12650,11 @@ function render(hits) {
 function promptRecallText(evt, env = process.env) {
   const prompt = typeof evt.prompt === "string" ? evt.prompt : "";
   if (env.MEMARIUM_PROMPT_RECALL === "0" || isTrivialPrompt(prompt)) return "";
+  const cwd = evt.cwd === void 0 ? process.cwd() : evt.cwd;
+  if (typeof cwd !== "string" || !isDirectory(cwd)) return "";
   const { repoPath } = readPluginConfig({ migrate: false });
   const spool = loadIndex(repoPath);
-  const project = resolveProjectFromCwdWithIndex(typeof evt.cwd === "string" && evt.cwd ? evt.cwd : process.cwd(), spool.entries);
+  const project = resolveProjectFromCwdWithIndex(cwd, spool.entries);
   if (!project) return "";
   const entries = Object.values(resolveMemoryView(repoPath).entries);
   if (entries.length === 0) return "";
@@ -12664,7 +12666,7 @@ function promptRecallText(evt, env = process.env) {
     now: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
     sessionTimes: loadSessionTimes(repoPath, { localIndex: spool })
   });
-  const words = new Set(tokenize(prompt));
+  const words = new Set(tokenize(prompt).filter((w) => !STOPWORDS.has(w)));
   const shared = scored.map((s) => sharedWords(s.entry, words));
   const df = /* @__PURE__ */ new Map();
   for (const ws of shared) for (const w of ws) df.set(w, (df.get(w) ?? 0) + 1);
@@ -12681,7 +12683,7 @@ async function promptRecallCmd() {
   } catch {
   }
 }
-var MAX_HITS, MAX_CHARS, COMMON_SHARE, SLASH_COMMAND, ACK, HEADER, sharedWords, oneLine, clip2, line;
+var MAX_HITS, MAX_CHARS, COMMON_SHARE, SLASH_COMMAND, ACK, STOPWORDS, HEADER, sharedWords, isDirectory, oneLine, clip2, line;
 var init_prompt_recall = __esm({
   "src/commands/prompt-recall.ts"() {
     "use strict";
@@ -12698,13 +12700,21 @@ var init_prompt_recall = __esm({
     MAX_CHARS = 700;
     COMMON_SHARE = 1 / 8;
     SLASH_COMMAND = /^\/[\w:-]+(?:\s|$)/;
-    ACK = /^(?:ok(?:ay)?|yes|yep|yeah|sure|thanks|thankyou|thx|lgtm|continue|goahead|next|done|好的?|行|嗯|对|是的?|可以|继续|谢谢|收到|没问题|确认|开始|下一步)+$/u;
+    ACK = /^(?:ok(?:ay)?|yes|yep|yeah|sure|thanks|thankyou|thx|lgtm|continue|goahead|next|done|hi|hello|hey|there|morning|good(?:morning|afternoon|evening|night)|好的?|行|嗯|对|是的?|可以|继续|谢谢|收到|没问题|确认|开始|下一步|你好|您好|早安|早上好|下午好|晚上好|晚安)+$/u;
+    STOPWORDS = new Set("what when where which who why how the this that these those with from about into for and are was is it to of in on do does can you your me my time good please thanks \u5E2E\u6211 \u770B\u770B \u4E00\u4E0B \u600E\u4E48 \u4EC0\u4E48 \u4E3A\u4EC0 \u5982\u4F55 \u8BF7\u95EE \u53EF\u4EE5 \u662F\u5426 \u8FD9\u4E2A \u90A3\u4E2A \u6211\u4EEC \u73B0\u5728 \u95EE\u9898 \u8C22\u8C22".split(" "));
     HEADER = "memarium: project memory matching this prompt (may be outdated; full entries: memarium:memarium-recall skill)";
     sharedWords = (e, words) => new Set(tokenize([
       e.title,
       e.summary,
       ...Array.isArray(e.entities) ? e.entities : []
     ].filter((v) => typeof v === "string").join(" ")).filter((t2) => words.has(t2)));
+    isDirectory = (p2) => {
+      try {
+        return statSync3(p2).isDirectory();
+      } catch {
+        return false;
+      }
+    };
     oneLine = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
     clip2 = (s, n) => s.length <= n ? s : s.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "") + "\u2026";
     line = (e) => oneLine(`- [${e.type}] ${clip2(oneLine(e.title), 80)} \u2014 ${e.summary ?? ""}`);
@@ -13444,7 +13454,7 @@ var entity_index_exports = {};
 __export(entity_index_exports, {
   entityIndexCmd: () => entityIndexCmd
 });
-import { existsSync as existsSync17, readFileSync as readFileSync19, readdirSync as readdirSync4, writeFileSync as writeFileSync12, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync17, readFileSync as readFileSync19, readdirSync as readdirSync4, writeFileSync as writeFileSync12, statSync as statSync4 } from "node:fs";
 import { join as join21, relative as relative3 } from "node:path";
 function walkMd2(dir) {
   const out = [];
@@ -13476,7 +13486,7 @@ async function entityIndexCmd() {
   if (existsSync17(entitiesRoot)) {
     for (const abs of walkMd2(entitiesRoot)) {
       let md = readFileSync19(abs, "utf8");
-      const mtimeDate = new Date(statSync3(abs).mtimeMs).toISOString().slice(0, 10);
+      const mtimeDate = new Date(statSync4(abs).mtimeMs).toISOString().slice(0, 10);
       const fixed = healUndefinedFrontmatter(md, mtimeDate);
       if (fixed !== null) {
         writeFileSync12(abs, fixed);
@@ -13938,7 +13948,7 @@ var qa_index_exports = {};
 __export(qa_index_exports, {
   qaIndexCmd: () => qaIndexCmd
 });
-import { existsSync as existsSync20, readFileSync as readFileSync22, readdirSync as readdirSync5, writeFileSync as writeFileSync14, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync20, readFileSync as readFileSync22, readdirSync as readdirSync5, writeFileSync as writeFileSync14, statSync as statSync5 } from "node:fs";
 import { join as join24, relative as relative4 } from "node:path";
 function walkMd3(dir) {
   const out = [];
@@ -13970,7 +13980,7 @@ async function qaIndexCmd() {
   if (existsSync20(qaRoot)) {
     for (const abs of walkMd3(qaRoot)) {
       let md = readFileSync22(abs, "utf8");
-      const mtimeDate = new Date(statSync4(abs).mtimeMs).toISOString().slice(0, 10);
+      const mtimeDate = new Date(statSync5(abs).mtimeMs).toISOString().slice(0, 10);
       const fixed = healUndefinedFrontmatter(md, mtimeDate);
       if (fixed !== null) {
         writeFileSync14(abs, fixed);
@@ -15986,7 +15996,7 @@ var init_content_project_inference = __esm({
 
 // src/_shared/sources/claude-code.ts
 import { createHash as createHash5 } from "node:crypto";
-import { readdirSync as readdirSync9, readFileSync as readFileSync29, statSync as statSync5, existsSync as existsSync28 } from "node:fs";
+import { readdirSync as readdirSync9, readFileSync as readFileSync29, statSync as statSync6, existsSync as existsSync28 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join33, basename as basename3 } from "node:path";
 function getRoots() {
@@ -16157,7 +16167,7 @@ var init_claude_code = __esm({
               if (e.name === "subagents") continue;
               stack.push(p2);
             } else if (e.isFile() && e.name.endsWith(".jsonl")) {
-              const st = statSync5(p2);
+              const st = statSync6(p2);
               const buf = readFileSync29(p2);
               const sha = createHash5("sha256").update(buf).digest("hex");
               yield {
@@ -16176,7 +16186,7 @@ var init_claude_code = __esm({
 
 // src/_shared/sources/vscode-copilot.ts
 import { createHash as createHash6 } from "node:crypto";
-import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync6, existsSync as existsSync29 } from "node:fs";
+import { readdirSync as readdirSync10, readFileSync as readFileSync30, statSync as statSync7, existsSync as existsSync29 } from "node:fs";
 import { homedir as homedir6 } from "node:os";
 import { join as join34, basename as basename4 } from "node:path";
 function defaultStorageRoot() {
@@ -16444,7 +16454,7 @@ var init_vscode_copilot = __esm({
               const isJsonl = f.name.endsWith(".jsonl");
               if (!isJson && !isJsonl) continue;
               const p2 = join34(chatDir, f.name);
-              const st = statSync6(p2);
+              const st = statSync7(p2);
               if (st.size === 0) continue;
               chatSessionIds.add(basename4(f.name, isJsonl ? ".jsonl" : ".json"));
               const buf = readFileSync30(p2);
@@ -16470,7 +16480,7 @@ var init_vscode_copilot = __esm({
               const id = basename4(f.name, ".jsonl");
               if (chatSessionIds.has(id)) continue;
               const p2 = join34(transcriptsDir, f.name);
-              const st = statSync6(p2);
+              const st = statSync7(p2);
               if (st.size === 0) continue;
               const buf = readFileSync30(p2);
               const sha = createHash6("sha256").update(buf).digest("hex");
@@ -16490,7 +16500,7 @@ var init_vscode_copilot = __esm({
 
 // src/_shared/sources/codex.ts
 import { createHash as createHash7 } from "node:crypto";
-import { existsSync as existsSync30, readFileSync as readFileSync31, readdirSync as readdirSync11, statSync as statSync7 } from "node:fs";
+import { existsSync as existsSync30, readFileSync as readFileSync31, readdirSync as readdirSync11, statSync as statSync8 } from "node:fs";
 import { homedir as homedir7 } from "node:os";
 import { basename as basename5, join as join35, relative as relative5 } from "node:path";
 function collectRolloutPaths(root) {
@@ -17138,7 +17148,7 @@ function rolloutIdFromPath(path) {
 }
 function sourceMtime(path) {
   try {
-    return statSync7(path).mtimeMs;
+    return statSync8(path).mtimeMs;
   } catch {
     return Date.now();
   }
@@ -17245,7 +17255,7 @@ var init_codex = __esm({
         ]) {
           for (const sourcePath of collectRolloutPaths(dir)) {
             try {
-              const st = statSync7(sourcePath);
+              const st = statSync8(sourcePath);
               if (st.size === 0) continue;
               const content = readFileSync31(sourcePath, "utf8");
               const header = readHeaderFromContent(content);
@@ -17267,7 +17277,7 @@ var init_codex = __esm({
           let sourceMtimeMs;
           try {
             content = readFileSync31(candidate.sourcePath, "utf8");
-            sourceMtimeMs = statSync7(candidate.sourcePath).mtimeMs;
+            sourceMtimeMs = statSync8(candidate.sourcePath).mtimeMs;
           } catch {
             continue;
           }

@@ -19,10 +19,10 @@ const FILLERS = ["Docker image cache", "Font size settings", "Lint rules", "Cale
 const STRONG = "How do I restore the SQLite snapshot with restoreSnapshot after a crash?";
 
 describe("prompt-recall (UserPromptSubmit hint)", () => {
-  let fakeHome: string, repo: string;
+  let fakeHome: string, repo: string, proj: string;
   const write = (entries: Record<string, unknown>[]) => writeFileSync(join(repo, ".memarium/index.memory.json"),
     JSON.stringify({ version: 1, entries: Object.fromEntries([...entries, ...FILLERS].map((e) => [e.id, e])) }));
-  const hint = async (prompt: string, cwd = "/work/code-demo", env: NodeJS.ProcessEnv = {}) =>
+  const hint = async (prompt: string, cwd = proj, env: NodeJS.ProcessEnv = {}) =>
     (await import("../../src/commands/prompt-recall.js")).promptRecallText({ prompt, cwd }, env);
   const sqlite = [
     mk({ id: "core/_global/sqlite", type: "core", ...glob, title: "SQLite snapshot restore rule", summary: "Call restoreSnapshot before migrations." }),
@@ -38,9 +38,11 @@ describe("prompt-recall (UserPromptSubmit hint)", () => {
     vi.stubEnv("MEMARIUM_DIR", join(fakeHome, ".memarium"));
     vi.resetModules();
     repo = join(fakeHome, ".memarium/session-repo");
+    proj = join(fakeHome, "work/code-demo");
     mkdirSync(join(repo, ".memarium"), { recursive: true });
+    mkdirSync(proj, { recursive: true });
     writeFileSync(join(repo, ".memarium/index.json"), JSON.stringify({ version: 1, entries: { "claude:s1": {
-      sessionId: "s1", shortId: "s1", tool: "claude", project: "code-demo", projectRaw: "/work/code-demo",
+      sessionId: "s1", shortId: "s1", tool: "claude", project: "code-demo", projectRaw: proj,
       startedAt: "2026-01-01T00:00:00Z", endedAt: "2026-01-01T00:00:00Z", nameSlug: "x", displayName: "x",
       relativePath: "raw_sessions/claude/code-demo/2026-01-01/x__s1.md", sourcePath: "/x.jsonl", sourceMtimeMs: 1, sourceSha256: "x" } } }));
     write(sqlite);
@@ -57,8 +59,21 @@ describe("prompt-recall (UserPromptSubmit hint)", () => {
   });
 
   it("prints nothing when MEMARIUM_PROMPT_RECALL=0 or the cwd is not a synced project", async () => {
-    expect(await hint(STRONG, "/work/code-demo", { MEMARIUM_PROMPT_RECALL: "0" })).toBe("");
-    expect(await hint(STRONG, "/work/unsynced")).toBe("");
+    expect(await hint(STRONG, proj, { MEMARIUM_PROMPT_RECALL: "0" })).toBe("");
+    expect(await hint(STRONG, fakeHome)).toBe("");
+  });
+
+  it("prints nothing when the event's cwd no longer exists, though the index still maps it", async () => {
+    expect(await hint(STRONG)).not.toBe("");
+    rmSync(proj, { recursive: true });
+    expect(await hint(STRONG)).toBe("");
+  });
+
+  it("stays silent on greetings and question words that memory happens to contain", async () => {
+    write([...sqlite, mk({ id: "semantic/code-demo/standup", title: "Morning standup: what time the evening shift starts",
+      summary: "Hello and good habits for the team." })]);
+    for (const p of ["Good morning!", "What's the time?", "Hello, good evening!"]) expect(await hint(p), p).toBe("");
+    expect(await hint("evening standup")).toContain("Morning standup"); // the entry is reachable
   });
 
   it("shows strong project matches framed under 700 characters, never core rules or unverified facts", async () => {
