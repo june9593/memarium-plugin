@@ -1,7 +1,6 @@
 ---
 name: memarium-recall
-description: |
-  **TRIGGER IMMEDIATELY when the user's question contains retrospective phrasing in ANY language:** 之前是怎么解的 / 之前怎么解的 / 上次怎么处理的 / 上次怎么解决的 / 以前遇到过吗 / 以前我们怎么做 / 之前我们试过吗 / how did we fix X before / how was Y solved / why does Z work this way / what did we try last time / did we already try W. **Also trigger on:** design/architecture/prior-art questions — what pattern should I use for X / how have we approached Y before / what did we decide about Z / is there prior art for W. **Anti-pattern to break before reflex kicks in:** the question often contains clear keywords (file name, crash type, API) and your shortcut instinct is `git log --grep="<keyword>"` — DO NOT. Commit messages strip the conversation context where the user explained what didn't work and why; memarium's typed memory preserves decisions, dead ends, trade-offs, and unmerged-attempt context that git history can't surface. Run memarium-recall (one CLI call, ~small) FIRST; if nothing matches, *then* fall back to git. Two-stage recall over typed memory — stage 1 = one `recall --q "<task>"` call ranks the project's episodes + semantic facts + procedural gotchas by relevance; stage 2 = `Read` the top 1–5 entry paths for full bodies. Cheap to invoke; when in doubt, run it — never deduplicate it away as "git is faster".
+description: Recalls past decisions, dead ends, fixes and prior art for the current project from memarium typed memory. Use when the user asks how something was solved or decided before, why it works this way, or what was already tried, e.g. 之前怎么解的 / 上次怎么处理的 / how did we fix [keyword] before. Runs one ranked query, then reads the top entries.
 ---
 
 # /memarium-recall — read your own notes before doing the work
@@ -17,6 +16,14 @@ human "book" anymore.)
 
 **Your job here**: before you explore code, run recall with your task keywords,
 then `Read` the top 1–5 hits. Past-you may have already debugged exactly this.
+
+## Recall before `git log`
+
+A question with a clear keyword (file name, crash type, API) invites
+`git log --grep="[keyword]"`. Run recall first: commit messages drop the
+conversation where the user explained what failed and why, while typed memory
+keeps decisions, dead ends, trade-offs and unmerged attempts. The call is cheap;
+fall back to git only when recall finds nothing.
 
 ## Two-stage recall (low context by design)
 
