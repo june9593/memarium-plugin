@@ -10274,10 +10274,22 @@ function applyMemoryItems(repoPath, items, opts = {}) {
   assertNoMergedLeak(idx.entries, items, "memory-apply", overlay);
   const memRoot = resolve2(join14(repoPath, "memory"));
   const willExist = { ...idx.entries };
+  const pathOwner = /* @__PURE__ */ new Map();
+  for (const e of Object.values(idx.entries)) {
+    try {
+      pathOwner.set(canonicalMemoryPath(e), e.id);
+    } catch {
+    }
+  }
   const planned = [];
   for (const { entry, body } of items) {
     normalizeMemoryEntryForWrite(entry);
     const canonical2 = canonicalMemoryPath(entry);
+    const owner = pathOwner.get(canonical2);
+    if (owner !== void 0 && owner !== entry.id) {
+      throw new Error(`memory apply: ${entry.id} would write ${canonical2}, which belongs to ${owner}; nothing was written`);
+    }
+    pathOwner.set(canonical2, entry.id);
     if (entry.path && normalizeRel(entry.path) !== canonical2) {
       throw new Error(
         `memory apply: entry.path "${entry.path}" does not match canonical path for ${entry.id} ("${canonical2}")`
@@ -10911,12 +10923,14 @@ async function memoryWriteCmd(opts) {
   const cfg = readPluginConfig();
   const idx = loadMemoryIndex(cfg.repoPath);
   const state = loadFactState(cfg.repoPath);
+  const views = [{ ...state.view }, { ...idx.entries }];
   for (const { entry } of items) {
-    if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
+    if (views.some((v) => isGatedChange(entry, v))) {
       throw new Error(
         `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/pinned, an edit or supersede of a core/procedural/pinned entry, or a trust raise) \u2014 use memory-propose`
       );
     }
+    for (const v of views) v[entry.id] = entry;
   }
   assertNoMergedLeak(idx.entries, items, "memory-apply", state.overlay);
   const crossDevice = checkOverlaySupersedes(items, state);
@@ -12662,7 +12676,7 @@ function driftedFiles(entries, project, cwd) {
   if (!root || projectSlugFromPath(root) !== project && projectSlugFromRemote(originUrl(root)) !== project) return drifted;
   for (const e of entries) {
     if (!e || typeof e !== "object" || typeof e.id !== "string" || e.scope !== `project:${project}`) continue;
-    if (e.status !== "active" && e.status !== "pinned") continue;
+    if (e.status !== "active") continue;
     const files = (Array.isArray(e.sourceFiles) ? e.sourceFiles : []).map(repoRelative).filter((f) => f !== null);
     if (files.length > 0 && files.every((f) => !existsSync15(join20(root, f)))) drifted.set(e.id, files);
   }

@@ -33,17 +33,18 @@ function repoRelative(p: unknown): string | null {
   return s;
 }
 
-/** Active or pinned memories of `project` whose recorded source files are all
- *  gone from the local repo: id → the missing paths. Empty unless `cwd` is in a
- *  git repo that is this project's own (its origin or its root path names the
- *  project), so another repo's tree never judges these paths. Reads only. */
+/** Active memories of `project` whose recorded source files are all gone from
+ *  the local repo: id → the missing paths. A pinned entry is never flagged.
+ *  Empty unless `cwd` is in a git repo that is this project's own (its origin
+ *  or its root path names the project), so another repo's tree never judges
+ *  these paths. Reads only. */
 export function driftedFiles(entries: Iterable<MemoryEntry>, project: string, cwd: string): Map<string, string[]> {
   const drifted = new Map<string, string[]>();
   const root = gitRoot(cwd);
   if (!root || (projectSlugFromPath(root) !== project && projectSlugFromRemote(originUrl(root)) !== project)) return drifted;
   for (const e of entries) {
     if (!e || typeof e !== "object" || typeof e.id !== "string" || e.scope !== `project:${project}`) continue;
-    if (e.status !== "active" && e.status !== "pinned") continue;
+    if (e.status !== "active") continue;
     const files = (Array.isArray(e.sourceFiles) ? e.sourceFiles : []).map(repoRelative).filter((f): f is string => f !== null);
     if (files.length > 0 && files.every((f) => !existsSync(join(root, f)))) drifted.set(e.id, files);
   }

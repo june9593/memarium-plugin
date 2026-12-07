@@ -371,6 +371,12 @@ describe("memoryLintCmd drifted-files", () => {
       refs: ["src/old.ts", "lib/old.ts"] })]);
   });
 
+  it("never flags a pinned memory, even with every recorded file gone", async () => {
+    const pinned = { ...mem("pinned", ["src/old.ts"]), status: "pinned" };
+    writeFileSync(join(repo, ".memarium", "index.memory.json"), JSON.stringify({ version: 1, entries: { [pinned.id]: pinned } }));
+    expect(await drifted()).toEqual([]);
+  });
+
   it("reports nothing outside a git repo, or in a repo that is not this project's", async () => {
     rmSync(join(proj, ".git"), { recursive: true });
     expect(await drifted()).toEqual([]);

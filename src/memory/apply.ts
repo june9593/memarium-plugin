@@ -577,6 +577,12 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[], opt
 
   // Entries that will exist as we go: live index + earlier same-batch items.
   const willExist: Record<string, MemoryEntry> = { ...idx.entries };
+  // Each .md belongs to one id: a different id must not take over the file of a
+  // live entry or of an earlier item in this batch (it would replace its body).
+  const pathOwner = new Map<string, string>();
+  for (const e of Object.values(idx.entries)) {
+    try { pathOwner.set(canonicalMemoryPath(e), e.id); } catch { /* a row with no writable path owns none */ }
+  }
   const planned: PlannedItem[] = [];
   for (const { entry, body } of items) {
     // Round-36: normalize at the WRITE BOUNDARY, before the canonical path is
@@ -585,6 +591,11 @@ export function applyMemoryItems(repoPath: string, items: MemoryApplyItem[], opt
     // preflight, before any file is touched.
     normalizeMemoryEntryForWrite(entry);
     const canonical = canonicalMemoryPath(entry);
+    const owner = pathOwner.get(canonical);
+    if (owner !== undefined && owner !== entry.id) {
+      throw new Error(`memory apply: ${entry.id} would write ${canonical}, which belongs to ${owner}; nothing was written`);
+    }
+    pathOwner.set(canonical, entry.id);
     if (entry.path && normalizeRel(entry.path) !== canonical) {
       throw new Error(
         `memory apply: entry.path "${entry.path}" does not match canonical path for ${entry.id} ("${canonical}")`,
