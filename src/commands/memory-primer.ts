@@ -18,19 +18,24 @@ export interface MemoryPrimerOptions { cwd?: string; }
  *  artifact (merge-books doesn't aggregate it) and would be a stale, local-only
  *  snapshot. Silent + exit-0 on any failure or when there's no project. */
 export async function memoryPrimerCmd(opts: MemoryPrimerOptions): Promise<void> {
+  const primer = cwdPrimer(opts.cwd);
+  if (primer.trim()) process.stdout.write(primer);
+}
+
+/** The cwd project's compact primer, or "" when there is no project memory or
+ *  anything fails. Read-only; never throws. Shared with the SessionStart hook. */
+export function cwdPrimer(cwd: string = process.cwd()): string {
   try {
     const cfg = readPluginConfig();
-    const cwd = opts.cwd ?? process.cwd();
     const spool = loadIndex(cfg.repoPath); // parsed once: project + session times
     const project = resolveProjectFromCwdWithIndex(cwd, spool.entries);
-    if (!project) return;
+    if (!project) return "";
     const view = resolveMemoryView(cfg.repoPath);
-    const primer = renderPrimer(project, Object.values(view.entries), {
+    return renderPrimer(project, Object.values(view.entries), {
       compact: true, maxChars: HOOK_PRIMER_MAX_CHARS, coreBody: bodyLoader(view),
       sessionTimes: loadSessionTimes(cfg.repoPath, { localIndex: spool }),
     });
-    if (primer.trim()) process.stdout.write(primer);
   } catch {
-    /* read-only + non-fatal: succeed silently */
+    return ""; /* read-only + non-fatal */
   }
 }

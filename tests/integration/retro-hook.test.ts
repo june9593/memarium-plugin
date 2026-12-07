@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
+const hooks = JSON.parse(readFileSync(join(repo, "hooks/hooks.json"), "utf8")).hooks;
 const user = { message: { role: "user", content: "Update the sample" } };
 const use = (name: string, input: object = {}) => ({ message: { role: "assistant", content: [{ type: "tool_use", id: "call-1", name, input }] } });
 const done = (meta: object = {}) => ({ message: { role: "user", content: [{ type: "tool_result", tool_use_id: "call-1", is_error: false, content: "ok" }] }, toolUseResult: { stdout: "ok", ...meta } });
@@ -23,7 +24,7 @@ describe("packaged Stop hook", () => {
   function run(rows: unknown[], extra: object = {}, raw?: string, env: NodeJS.ProcessEnv = {}) {
     const transcript = join(home, "transcript.jsonl");
     writeFileSync(transcript, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    const r = spawnSync("bash", [join(repo, "hooks/session-end.sh")], {
+    const r = spawnSync("sh", ["-c", hooks.Stop[0].hooks[0].command], {
       cwd: home, encoding: "utf8", timeout: 10000,
       // Drop a developer's own off switch; tests opt in through `env`.
       env: { ...process.env, MEMARIUM_RETRO_HOOK: undefined, MEMARIUM_RETRO_MIN_CALLS: undefined, HOME: home, MEMARIUM_DIR: memoryHome, CLAUDE_PLUGIN_ROOT: repo, ...env },
@@ -36,6 +37,15 @@ describe("packaged Stop hook", () => {
     expect(readdirSync(memoryHome)).toEqual([]);
     return r.stdout.trim() ? JSON.parse(r.stdout) : null;
   }
+  it("registers node entrypoints with a timeout and no Stop matcher", () => {
+    expect(hooks.SessionStart[0].matcher).toBe("startup|resume|clear|compact");
+    expect(hooks.Stop[0].matcher).toBeUndefined();
+    for (const event of ["SessionStart", "Stop"]) {
+      const [hook] = hooks[event][0].hooks;
+      expect(hook.command).toMatch(/^node "\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/memarium-plugin\.js" (session-start|retro-gate)$/);
+      expect(hook.timeout).toBe(10);
+    }
+  });
   it("reads mutation records without executing the recorded command", () => {
     const decision = run([user, use("Bash", { command: "cat > sample.ts <<'EOF'\nchanged\nEOF" }), done()]);
     expect(decision.decision).toBe("block");
