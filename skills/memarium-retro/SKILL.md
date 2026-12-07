@@ -40,12 +40,12 @@ absolute path. If nothing resolves, stop.
    the user's verified own work here, else `untrusted`. Set `entities`,
    `importance` 0–5, `confidence` 0–1, never `accessCount`. Keep
    `sourceSessions: []`: it is the batch digest's receipt.
-6. **Write** `semantic`/`episodic` to `/tmp/memarium-retro.json` and run
+6. **Write** `semantic`/`episodic`/new `procedural` to `/tmp/memarium-retro.json` and run
    `"$VBP" memory-write --input /tmp/memarium-retro.json`. Gated items (`core`,
-   `procedural`, `pinned`, editing or superseding an existing core/procedural/pinned entry, or trust raised to
+   `pinned`, editing or superseding an existing core/procedural/pinned entry, or trust raised to
    `trusted`) go to `/tmp/memarium-retro-gated.json` with an optional
    `rationale`, via `"$VBP" memory-propose --input <file>`; they wait for human
-   review, and you never approve your own. When `memory-write` holds a changed
+   review; never approve your own. When `memory-write` holds a changed
    fact, move exactly the listed items to the gated file and write the rest;
    never fill `sourceSessions` to get one through. If a proposal for the same
    target is pending, tell the user (`memory-diff --id <target>`) and stop.

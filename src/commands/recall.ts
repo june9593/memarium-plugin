@@ -5,6 +5,7 @@ import { loadIndex } from "../_shared/index-store.js";
 import type { IndexFile } from "../_shared/types.js";
 import { resolveMemoryView, resolveEntryAbsPath } from "../memory/source-resolver.js";
 import { scoreMemories, usedIds } from "../memory/score.js";
+import { driftedFiles } from "../memory/drift.js";
 import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
 import { renderPrimer } from "../memory/primer.js";
 import { framedJson, memariumMarker } from "../spool/writer.js";
@@ -126,7 +127,9 @@ export function buildRecallPayload(opts: RecallOptions = {}): RecallPayload {
 
   const query = (opts.q ?? "").trim();
   const sessionTimes = loadSessionTimes(cfg.repoPath, { localIndex: spool });
-  const scoreQuery = { project: projectFilter, text: query, type: null, now, sessionTimes };
+  // Memories whose source files are all gone from this project's local repo rank lower.
+  const driftedIds = opts.cwd && projectFilter ? new Set(driftedFiles(entries, projectFilter, opts.cwd).keys()) : undefined;
+  const scoreQuery = { project: projectFilter, text: query, type: null, now, sessionTimes, driftedIds };
   const scored = scoreMemories(entries, scoreQuery);
 
   // R2 resurrect valve (READ ONLY, shared with memory-query): scoreMemories

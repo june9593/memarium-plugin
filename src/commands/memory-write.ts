@@ -35,7 +35,7 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
   for (const { entry } of items) {
     if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
       throw new Error(
-        `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/procedural/pinned, or it edits/supersedes one) — use memory-propose`,
+        `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/pinned, an edit or supersede of a core/procedural/pinned entry, or a trust raise) — use memory-propose`,
       );
     }
   }

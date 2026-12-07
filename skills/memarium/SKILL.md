@@ -205,7 +205,7 @@ Each result (by `id`) lists up to 5 current entries of this project or
 global/user most like that item, recording no usage. Re-run ids left in
 `unchecked`; write once every item has a result. Only an entry of the same `type` and `scope` is a
 match: never merge a new core/procedural rule into a semantic entry, or skip it
-because one mentions it; propose it alone (P5). Read a `path` if needed, then
+because one mentions it; store it alone (P5). Read a `path` if needed, then
 pick one: **store** (none says it: new id) · **update** (one says it with a value that changed: rewrite
 that entry under its id) · **merge** (it adds to one: write the combined entry
 under that id) · **skip** (covered: write nothing; facts only). Update and merge
@@ -215,10 +215,10 @@ continuous thread (append this session's full `sessionId`), else store a new one
 
 ### P5 — Persist typed memory (v4 gate: write vs propose)
 
-*Gated* = `core` or `procedural`, `status: pinned`, superseding or editing a
+*Gated* = `core`, `status: pinned`, superseding or editing a
 core/procedural/pinned memory, or elevating an existing memory to `trusted`.
 
-- **Non-gated** (`episodic`, plain `semantic`):
+- **Non-gated** (`episodic`, plain `semantic`, a new `procedural`):
   `"$VBP" memory-write --input /tmp/memarium-memory.json` writes `memory/` and
   the index.
 - **Gated**: the same `{entry, body}` items (optional `rationale`,

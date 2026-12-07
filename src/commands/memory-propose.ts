@@ -55,7 +55,8 @@ export async function memoryProposeCmd(opts: MemoryProposeOptions): Promise<Memo
   // change (judged against the merged view too), or a change memory-write
   // refuses for lack of verified newer evidence.
   items.forEach(({ entry }, i) => {
-    const gated = isGatedChange(entry, idx.entries) || isGatedChange(entry, state.view);
+    // A new procedural no longer needs review, but may still ask for it.
+    const gated = entry.type === "procedural" || isGatedChange(entry, idx.entries) || isGatedChange(entry, state.view);
     if (!gated && !order.some((v) => v.index === i && v.blocked)) {
       throw new Error(
         `memory-propose: "${entry.id}" is not a gated change (not core/procedural/pinned and does not edit/supersede one) ` +

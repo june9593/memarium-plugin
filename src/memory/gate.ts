@@ -30,12 +30,18 @@ export function isTrustElevation(entry: MemoryEntry, live: MemoryIndex["entries"
   return (prev.trust ?? "unknown") !== "trusted";
 }
 
+/** A brand-new, unpinned procedural that replaces nothing: it adds a how-to
+ *  without changing any memory already there, so memory-write may take it. */
+function isNewProcedural(entry: MemoryEntry, live: MemoryIndex["entries"]): boolean {
+  return entry.type === "procedural" && entry.status !== "pinned" && !live[entry.id] && supersedesId(entry) === null;
+}
+
 /** Gate the *change*, not just the proposed entry: the proposed entry, the live
  *  entry it overwrites in place, and the live entry it supersedes are all
  *  considered. Closes the supersede-bypass (a non-gated entry that supersedes a
  *  gated one would silently flip the gated entry to superseded via memory-write). */
 export function isGatedChange(entry: MemoryEntry, live: MemoryIndex["entries"]): boolean {
-  if (isGated(entry)) return true;
+  if (isGated(entry) && !isNewProcedural(entry, live)) return true;
   if (isGated(live[entry.id])) return true;
   const sup = supersedesId(entry);
   if (sup && isGated(live[sup])) return true;

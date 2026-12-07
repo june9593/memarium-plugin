@@ -14,7 +14,14 @@ export interface MemoryQuery {
    *  at the verified observation time, so a late import of an old observation
    *  does not rank as recent. Absent → recency uses updatedAt as before. */
   sessionTimes?: SessionTimes;
+  /** Ids whose recorded source files are all gone from the local repo. Their
+   *  score is scaled by DRIFT_FACTOR, so a current memory outranks them while
+   *  a query that names one still finds it. Absent → no change. */
+  driftedIds?: ReadonlySet<string>;
 }
+
+/** Score kept by a memory whose source files are gone (see driftedIds). */
+const DRIFT_FACTOR = 0.7;
 
 export interface ScoredMemory {
   entry: MemoryEntry;
@@ -274,6 +281,7 @@ function rankMemories(list: MemoryEntry[], q: MemoryQuery): ScoredMemory[] {
     score += Math.min(importance, IMPORTANCE_CAP);
     score += Math.min(num(e.accessCount), 5) * 0.5;
     if (importance >= 3) why.push(`importance:${importance}`);
+    if (q.driftedIds?.has(e.id)) { score *= DRIFT_FACTOR; why.push("drifted"); }
 
     out.push({ entry: e, score, whyRecalled: why.join(" ") || "scope-eligible" });
   }
