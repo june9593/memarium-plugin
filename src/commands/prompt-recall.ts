@@ -5,6 +5,7 @@ import { resolveProjectFromCwdWithIndex } from "../_shared/project-resolve.js";
 import { resolveMemoryView } from "../memory/source-resolver.js";
 import { loadSessionTimes } from "../memory/evidence-time.js";
 import { scoreMemories, type ScoredMemory } from "../memory/score.js";
+import { driftedFiles } from "../memory/drift.js";
 import { tokenize } from "../memory/tokenize.js";
 import { loadUsage, overlayUsage } from "../memory/usage-store.js";
 import { memariumMarker } from "../spool/writer.js";
@@ -83,7 +84,8 @@ export function promptRecallText(evt: PromptEvent, env: NodeJS.ProcessEnv = proc
   if (entries.length === 0) return "";
   overlayUsage(entries, loadUsage(repoPath));
   const scored = scoreMemories(entries, { project, text: prompt, type: null,
-    now: new Date().toISOString().slice(0, 10), sessionTimes: loadSessionTimes(repoPath, { localIndex: spool }) });
+    now: new Date().toISOString().slice(0, 10), sessionTimes: loadSessionTimes(repoPath, { localIndex: spool }),
+    driftedIds: new Set(driftedFiles(entries, project, cwd).keys()) });
   const words = new Set(tokenize(prompt).filter((w) => !STOPWORDS.has(w)));
   const shared = scored.map((s) => sharedWords(s.entry, words));
   const df = new Map<string, number>();

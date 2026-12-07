@@ -31,13 +31,17 @@ export async function memoryWriteCmd(opts: MemoryWriteOptions): Promise<MemoryWr
   // Hard gate (fail closed): if ANY item is a gated change, reject the whole
   // batch before writing anything. Gated changes must go through memory-propose.
   // Judged against the merged view, so a protected fact from another device is
-  // protected here too.
+  // protected here too. Each item is judged against the views as earlier items
+  // leave them, so a later item cannot edit or supersede a procedural the same
+  // batch just created.
+  const views = [{ ...state.view }, { ...idx.entries }];
   for (const { entry } of items) {
-    if (isGatedChange(entry, state.view) || isGatedChange(entry, idx.entries)) {
+    if (views.some((v) => isGatedChange(entry, v))) {
       throw new Error(
-        `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/procedural/pinned, or it edits/supersedes one) — use memory-propose`,
+        `memory-write: refusing gated change targeting "${targetKey(entry)}" (core/pinned, an edit or supersede of a core/procedural/pinned entry, or a trust raise) — use memory-propose`,
       );
     }
+    for (const v of views) v[entry.id] = entry;
   }
 
   // A leak is reported before any other refusal (the apply sink checks again).

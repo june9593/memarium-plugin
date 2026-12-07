@@ -337,3 +337,50 @@ describe("memoryLintCmd", () => {
     expect(listProposals(repo)).toHaveLength(4);
   });
 });
+
+describe("memoryLintCmd drifted-files", () => {
+  let proj: string;
+  const mem = (slug: string, sourceFiles: string[]) => ({ id: `procedural/work-demo/${slug}`, type: "procedural",
+    scope: "project:work-demo", project: "work-demo", title: slug, summary: "s", path: `memory/${slug}.md`, status: "active",
+    confidence: 1, importance: 1, createdAt: "2026-01-01", updatedAt: "2026-06-11", validFrom: null, validTo: null,
+    sourceSessions: ["s1"], sourceCommits: [], sourceFiles, supersedes: null, entities: [], originDevice: null, accessCount: 0, lastAccess: null });
+  const drifted = async () => {
+    out.length = 0;
+    await memoryLintCmd({ cwd: proj, json: true, top: 0 });
+    return JSON.parse(out.join("")).issues.filter((f: { check: string }) => f.check === "drifted-files");
+  };
+  beforeEach(() => {
+    vi.stubEnv("MEMARIUM_DIR", join(home, ".memarium"));
+    proj = join(home, "work", "demo"); // path slug "work-demo"
+    mkdirSync(join(proj, ".git"), { recursive: true });
+    mkdirSync(join(proj, "src"));
+    writeFileSync(join(proj, "src", "kept.ts"), "");
+    writeFileSync(join(repo, ".memarium", "index.json"), JSON.stringify({ version: 1, entries: { "claude:s1": {
+      sessionId: "s1", shortId: "s1", tool: "claude", project: "work-demo", projectRaw: proj, startedAt: "2026-01-01T00:00:00Z",
+      endedAt: "2026-01-01T00:00:00Z", nameSlug: "x", displayName: "x", relativePath: "raw_sessions/claude/work-demo/2026-01-01/x__s1.md",
+      sourcePath: "/x.jsonl", sourceMtimeMs: 1, sourceSha256: "x" } } }));
+    writeFileSync(join(repo, ".memarium", "index.memory.json"), JSON.stringify({ version: 1, entries: Object.fromEntries([
+      mem("gone", ["src/old.ts", "lib/old.ts"]), mem("partial", ["src/kept.ts", "src/old.ts"]),
+      mem("unchecked", ["/srv/app/old.ts", "../up.ts", "https://example.com/old.ts"]), mem("none", []),
+    ].map((m) => [m.id, m])) }));
+  });
+
+  it("warns only for a memory whose every recorded file is gone, listing the paths", async () => {
+    const found = await drifted();
+    expect(found).toEqual([expect.objectContaining({ id: "procedural/work-demo/gone", severity: "warning", layer: "memory",
+      refs: ["src/old.ts", "lib/old.ts"] })]);
+  });
+
+  it("never flags a pinned memory, even with every recorded file gone", async () => {
+    const pinned = { ...mem("pinned", ["src/old.ts"]), status: "pinned" };
+    writeFileSync(join(repo, ".memarium", "index.memory.json"), JSON.stringify({ version: 1, entries: { [pinned.id]: pinned } }));
+    expect(await drifted()).toEqual([]);
+  });
+
+  it("reports nothing outside a git repo, or in a repo that is not this project's", async () => {
+    rmSync(join(proj, ".git"), { recursive: true });
+    expect(await drifted()).toEqual([]);
+    mkdirSync(join(home, "work", ".git")); // an enclosing repo of another project
+    expect(await drifted()).toEqual([]);
+  });
+});

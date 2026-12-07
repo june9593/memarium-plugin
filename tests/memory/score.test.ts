@@ -128,6 +128,19 @@ describe("scoreMemories", () => {
     expect(why("")).toEqual(["a scope:project", "b scope:project"]);
   });
 
+  it("scales a drifted memory by 0.7 and tags it, while a query naming it still finds it", () => {
+    const entries = [e({ id: "old", title: "snapshot restore legacy steps", importance: 3 }), e({ id: "new", title: "snapshot restore steps" })];
+    const plain = scoreMemories(entries, Q({ text: "snapshot restore steps" }));
+    expect(plain[0]!.entry.id).toBe("old");
+    const drifted = scoreMemories(entries, Q({ text: "snapshot restore steps", driftedIds: new Set(["old"]) }));
+    const scoreOf = (list: typeof plain, id: string) => list.find((s) => s.entry.id === id)!;
+    expect(scoreOf(drifted, "old").score).toBeCloseTo(scoreOf(plain, "old").score * 0.7, 5);
+    expect(scoreOf(drifted, "old").whyRecalled).toContain("drifted");
+    expect(scoreOf(drifted, "new")).toEqual(scoreOf(plain, "new"));
+    expect(drifted[0]!.entry.id).toBe("new");
+    expect(scoreMemories(entries, Q({ text: "legacy", driftedIds: new Set(["old"]) }))[0]!.entry.id).toBe("old");
+  });
+
   it("same-project entries outrank other-project on equal text", () => {
     const entries = [
       e({ id: "mine", project: "p", scope: "project:p", title: "auth flow" }),

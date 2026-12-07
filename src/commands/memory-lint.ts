@@ -8,7 +8,8 @@ import { QA_INDEX_REL } from "../qa/index-store.js";
 import { emptyMemoryIndex, type MemoryIndex, type MemoryEntry } from "../memory/types.js";
 import { emptyEntityIndex, type EntityIndex } from "../entity/types.js";
 import { emptyQaIndex, type QaIndex } from "../qa/types.js";
-import { lintMemory, type LintFinding, type LintReport } from "../memory/lint.js";
+import { lintMemory, safeValues, type LintFinding, type LintReport } from "../memory/lint.js";
+import { driftedFiles } from "../memory/drift.js";
 import { loadKnownSessions } from "../memory/known-sessions.js";
 import { writeProposal, flatTargetKey, type MemoryProposal } from "../memory/proposal-store.js";
 import { combinedVersion, loadFactState, rowVersions } from "../memory/evidence-time.js";
@@ -119,7 +120,9 @@ export async function memoryLintCmd(opts: MemoryLintOptions): Promise<void> {
   const m = readIndexOnce<MemoryIndex>(cfg.repoPath, MEMORY_INDEX_REL, "memory", emptyMemoryIndex());
   const e = readIndexOnce<EntityIndex>(cfg.repoPath, ENTITY_INDEX_REL, "entity", emptyEntityIndex());
   const q = readIndexOnce<QaIndex>(cfg.repoPath, QA_INDEX_REL, "qa", emptyQaIndex());
-  const report = lintMemory(m.index, e.index, q.index, { now, project, generatedAt: now, knownSessions });
+  // Read-only file check against the project's own local repo; empty without one.
+  const drifted = opts.cwd && project ? driftedFiles(safeValues<MemoryEntry>(m.index.entries), project, opts.cwd) : undefined;
+  const report = lintMemory(m.index, e.index, q.index, { now, project, generatedAt: now, knownSessions, driftedFiles: drifted });
   const corrupt = [m.finding, e.finding, q.finding].filter((f): f is LintFinding => f !== null);
   if (corrupt.length) {
     report.issues = [...corrupt, ...report.issues];

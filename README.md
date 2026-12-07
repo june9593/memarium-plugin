@@ -37,7 +37,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  X[digest / consolidation wants to change memory] --> G{gated change?<br/>core / procedural / pinned<br/>or supersedes one}
+  X[digest / consolidation wants to change memory] --> G{gated change?<br/>core / pinned, or edits or supersedes<br/>a core / procedural / pinned one}
   G -->|no| W[memory-write → live]
   G -->|yes| PP[memory-propose<br/>→ local review queue]
   PP --> DI[memory-diff<br/>human reviews the diff]
@@ -55,7 +55,7 @@ A Claude Code plugin that gives an AI coding agent **long-term memory it can tru
 
 Self-contained: no extra CLI required, no cloud service, your data stays local and human-readable.
 
-**Alongside Claude Code's auto memory.** Claude Code's built-in auto memory (on by default) keeps notes Claude writes for itself in `~/.claude/projects/<project>/memory/`, on one machine. memarium does not replace it, and the two run side by side. memarium adds cross-device sync through your own Git repo (with the optional CLI), one store for Claude Code, Copilot Chat, and Codex history, and two checks that are on by default: changes to protected memory (`core`, `procedural`, `pinned`, and trust elevation) wait for your approval, and a direct update to an ordinary current fact must cite verified session evidence newer than what the fact already cites; without it, the change can be queued for review instead.
+**Alongside Claude Code's auto memory.** Claude Code's built-in auto memory (on by default) keeps notes Claude writes for itself in `~/.claude/projects/<project>/memory/`, on one machine. memarium does not replace it, and the two run side by side. memarium adds cross-device sync through your own Git repo (with the optional CLI), one store for Claude Code, Copilot Chat, and Codex history, and two checks that are on by default: changes to protected memory (`core`, `pinned`, edits to an existing `procedural`, and trust elevation) wait for your approval while a new `procedural` is written directly, and a direct update to an ordinary current fact must cite verified session evidence newer than what the fact already cites; without it, the change can be queued for review instead.
 
 ### Install
 
@@ -76,7 +76,7 @@ Open any Claude Code session and run `/memarium` to digest your local Claude Cod
 | **v2 — primer + entities** | A **SessionStart hook** that auto-injects the primer; an **entity wiki** (one living page per file / symbol / API / concept / person). |
 | **qa — distilled Q&A** | A `qa/` answer layer: durable question→answer pairs (compound questions, troubleshooting conclusions, decision rationale, operational routes). |
 | **v3 — lint + consolidation** | `memory-lint`, a read-only health check (expired / dangling-supersede / duplicate-like / missing-provenance / stale), plus a conservative consolidation step at digest time. |
-| **v4 — self-evolution gate** | A **"memory-PR"** flow: changes to long-term `core` / `procedural` / pinned memory can't be written directly — the agent must `memory-propose`; a human reviews with `memory-diff` and applies with `memory-approve` (or `memory-reject`). One bad summary can't silently poison long-term behavior. A change to what a current fact says (via `supersedes`, or a rewrite of its id) goes live only when it cites a session the fact does not cite, observed after all of the fact's evidence: observation times come from the session indexes, never from `validFrom`, write dates or session ids. An older or unverified change — including any change to a fact whose evidence time is unknown — is refused by `memory-write` and can be queued with `memory-propose`; each target holds one pending proposal, and approval asks to confirm a target that changed after queuing. |
+| **v4 — self-evolution gate** | A **"memory-PR"** flow: changes to long-term `core` / pinned memory, or edits to an existing `procedural`, can't be written directly (a new `procedural` can) — the agent must `memory-propose`; a human reviews with `memory-diff` and applies with `memory-approve` (or `memory-reject`). One bad summary can't silently poison long-term behavior. A change to what a current fact says (via `supersedes`, or a rewrite of its id) goes live only when it cites a session the fact does not cite, observed after all of the fact's evidence: observation times come from the session indexes, never from `validFrom`, write dates or session ids. An older or unverified change — including any change to a fact whose evidence time is unknown — is refused by `memory-write` and can be queued with `memory-propose`; each target holds one pending proposal, and approval asks to confirm a target that changed after queuing. |
 | **v5 — retrieval eval** | A deterministic, LLM-free **scorer regression suite** (LongMemEval-style fixtures) that locks the scorer's behavior against a hand-authored corpus in CI — a guardrail against scorer regressions, *not* a held-out recall benchmark — with zero runtime footprint. Retrieval is also measured outside CI; see [Retrieval & runtime numbers](#retrieval--runtime-numbers). |
 
 ### 0.24 highlights
@@ -226,7 +226,7 @@ PRs welcome. Open an issue first for changes beyond typos. Before submitting, ru
 
 独立运行:不需要额外 CLI、不需要云服务,数据全部留在本地、人类可读。
 
-**与 Claude Code 内置 auto memory 的关系。** Claude Code 内置的 auto memory(默认开启)把 Claude 自己记的笔记存在 `~/.claude/projects/<project>/memory/`,只在本机。memarium 不取代它,两者可以同时开着。memarium 另外提供:借助你自己的 Git 仓库跨设备同步(需可选的 CLI);把 Claude Code、Copilot Chat、Codex 的历史放进同一个库;以及两道默认开启的检查 —— 受保护记忆(`core`、`procedural`、`pinned` 以及信任提升)的改动要等你批准;直接更新一条普通现行事实时,必须引用经核实、且比该事实已有证据更新的会话证据,缺少这类证据的改动可以改为排队等人审。
+**与 Claude Code 内置 auto memory 的关系。** Claude Code 内置的 auto memory(默认开启)把 Claude 自己记的笔记存在 `~/.claude/projects/<project>/memory/`,只在本机。memarium 不取代它,两者可以同时开着。memarium 另外提供:借助你自己的 Git 仓库跨设备同步(需可选的 CLI);把 Claude Code、Copilot Chat、Codex 的历史放进同一个库;以及两道默认开启的检查 —— 受保护记忆(`core`、`pinned`、对已有 `procedural` 的修改以及信任提升)的改动要等你批准,新建的 `procedural` 直接写入;直接更新一条普通现行事实时,必须引用经核实、且比该事实已有证据更新的会话证据,缺少这类证据的改动可以改为排队等人审。
 
 ### 安装
 
@@ -247,7 +247,7 @@ PRs welcome. Open an issue first for changes beyond typos. Before submitting, ru
 | **v2 — primer + 实体** | **SessionStart hook** 自动注入 primer;**entity wiki**(每个文件 / 符号 / API / 概念 / 人一份活页)。 |
 | **qa — 精炼问答** | `qa/` 答案层:可复用的问→答对(复合问题、排障结论、决策理由、操作路径)。 |
 | **v3 — lint + 整合** | `memory-lint` 只读健康检查(过期 / 悬挂 supersede / 疑似重复 / 缺出处 / 陈旧),以及 digest 时的保守整合。 |
-| **v4 — 自进化门禁** | **"memory-PR"** 流程:长期 `core` / `procedural` / pinned 记忆不能直接写 —— agent 必须 `memory-propose`;人用 `memory-diff` 审、用 `memory-approve` 落库(或 `memory-reject`)。一条坏 summary 无法静默污染长期行为。改变一条现行事实的内容(用 `supersedes`,或改写同一 id)时,只有引用了原事实没有的会话、且该会话晚于原事实的全部证据,才能直接生效:观察时间取自会话索引,不用 `validFrom`、写入日期或会话 ID。更早或无法核实的改动(包括原事实证据时间未知的情况)会被 `memory-write` 拒绝,可用 `memory-propose` 排队待审;每个目标只保留一份待审提案,目标在排队后有变化时,批准需要确认当前版本。 |
+| **v4 — 自进化门禁** | **"memory-PR"** 流程:长期 `core` / pinned 记忆、以及对已有 `procedural` 的修改不能直接写(新建 `procedural` 可以)—— agent 必须 `memory-propose`;人用 `memory-diff` 审、用 `memory-approve` 落库(或 `memory-reject`)。一条坏 summary 无法静默污染长期行为。改变一条现行事实的内容(用 `supersedes`,或改写同一 id)时,只有引用了原事实没有的会话、且该会话晚于原事实的全部证据,才能直接生效:观察时间取自会话索引,不用 `validFrom`、写入日期或会话 ID。更早或无法核实的改动(包括原事实证据时间未知的情况)会被 `memory-write` 拒绝,可用 `memory-propose` 排队待审;每个目标只保留一份待审提案,目标在排队后有变化时,批准需要确认当前版本。 |
 | **v5 — 召回评估** | 确定性、不调 LLM 的 **scorer 回归套件**(LongMemEval 风格的 fixture),在 CI 里把 scorer 行为锁在一组手写语料上 —— 是防 scorer 回归的护栏,**不是** held-out 召回基准,零运行时开销。检索效果另在 CI 之外实测,见[检索与运行实测](#检索与运行实测)。 |
 
 ### 0.24 功能亮点

@@ -63,6 +63,10 @@ export interface LintOptions {
    *  Matching is id-form tolerant (short-id vs full sessionId) — see
    *  `isKnownSession` in known-sessions.ts. */
   knownSessions?: Set<string>;
+  /** id → recorded source files that are all gone from the local repo (see
+   *  memory/drift.ts). Each listed in-scope memory gets a `drifted-files`
+   *  warning; nothing is changed or archived. */
+  driftedFiles?: ReadonlyMap<string, string[]>;
 }
 
 /** scope is `unknown` because it comes from an untrusted (possibly corrupt) index at runtime. */
@@ -239,6 +243,11 @@ export function lintMemory(
           issues.push({ check: "stale-provenance", severity: "warning", layer: "memory", id: e.id,
             detail: `all ${ss.length} sourceSessions absent from the spool index — evidence gone`, refs: ss });
         }
+      }
+      const gone = opts.driftedFiles?.get(e.id);
+      if (gone) {
+        issues.push({ check: "drifted-files", severity: "warning", layer: "memory", id: e.id,
+          detail: `all ${gone.length} sourceFiles are gone from the local repo`, refs: gone });
       }
       // leaky-content: a machine-specific path, secret, bare commit SHA, email,
       // or GUID sitting in a memory's title/summary. High-severity kinds

@@ -150,6 +150,27 @@ describe("recall (2-stage over typed memory)", () => {
     expect(readFileSync(idxPath, "utf8")).toBe(before); // synced index untouched
   });
 
+  it("from the project's git repo, ranks a memory whose source files are gone below a current one", async () => {
+    const proj = join(fakeHome, "code", "demo"); // path slug "code-demo"
+    mkdirSync(join(proj, ".git"), { recursive: true });
+    mkdirSync(join(proj, "src"));
+    writeFileSync(join(proj, "src", "here.ts"), "");
+    writeLocalIndex({
+      "procedural/code-demo/old": mk({ id: "procedural/code-demo/old", type: "procedural", title: "snapshot restore steps",
+        importance: 5, sourceFiles: ["src/gone.ts"], path: "memory/procedural/code-demo/old.md" }),
+      "procedural/code-demo/new": mk({ id: "procedural/code-demo/new", type: "procedural", title: "snapshot restore steps",
+        importance: 1, sourceFiles: ["src/here.ts"], path: "memory/procedural/code-demo/new.md" }),
+    });
+    const ranked = async (cwd: string) => {
+      stdout.length = 0;
+      return (await run({ cwd, q: "snapshot restore steps" })).entries.map((h: { id: string; whyRecalled: string }) => `${h.id} ${h.whyRecalled}`);
+    };
+    expect((await ranked("/work/code-demo"))[0]).toMatch(/^procedural\/code-demo\/old /); // no local repo: unchanged
+    const inRepo = await ranked(proj);
+    expect(inRepo[0]).toMatch(/^procedural\/code-demo\/new /);
+    expect(inRepo[1]).toMatch(/^procedural\/code-demo\/old .*drifted/);
+  });
+
   it("bumps at most the top 5 content-hit results, even with 6 hits", async () => {
     // 6 entries that all keyword-hit "widget" with equal scores
     writeLocalIndex(Object.fromEntries(Array.from({ length: 6 }, (_, i) => {

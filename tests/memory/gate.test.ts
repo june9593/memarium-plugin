@@ -62,6 +62,18 @@ describe("isGatedChange", () => {
     const live = { "semantic/p/z": mk({ id: "semantic/p/z", trust: "trusted" }) };
     expect(isGatedChange(mk({ id: "semantic/p/z", trust: "untrusted" }), live)).toBe(false); // downgrade is free
   });
+  it("lets a brand-new, unpinned procedural through", () => {
+    const live = { "semantic/p/z": mk({ id: "semantic/p/z" }) };
+    expect(isGatedChange(mk({ id: "procedural/p/new", type: "procedural" }), live)).toBe(false);
+  });
+  it("still gates a procedural that edits or replaces an existing entry, or is pinned", () => {
+    const live = { "procedural/p/old": mk({ id: "procedural/p/old", type: "procedural" }), "semantic/p/z": mk({ id: "semantic/p/z" }) };
+    expect(isGatedChange(mk({ id: "procedural/p/old", type: "procedural", summary: "edited" }), live)).toBe(true);      // edit
+    expect(isGatedChange(mk({ id: "procedural/p/new", type: "procedural", supersedes: "procedural/p/old" }), live)).toBe(true); // replace
+    expect(isGatedChange(mk({ id: "procedural/p/new", type: "procedural", supersedes: "semantic/p/z" }), live)).toBe(true);     // supersedes anything
+    expect(isGatedChange(mk({ id: "procedural/p/new", type: "procedural", status: "pinned" }), live)).toBe(true);           // pinned
+    expect(isGatedChange(mk({ id: "core/p/new", type: "core" }), live)).toBe(true);                                         // core stays gated
+  });
 });
 
 describe("targetKey", () => {
