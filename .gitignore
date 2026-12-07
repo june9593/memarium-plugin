@@ -7,6 +7,9 @@ dist/
 .env*
 # Keep machine-local agent instructions untracked.
 AGENTS.md
+# Local agent tool settings and working notes.
+.claude/
+.superpowers/
 # docs/ contains the GitHub Pages site (Astro). Tracked in git.
 docs/node_modules/
 docs/dist/
