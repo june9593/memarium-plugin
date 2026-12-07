@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.30.0 — 2026-12-08
+
+### Recall hint before each prompt
+
+- New `UserPromptSubmit` hook (`prompt-recall`, 5 s timeout): when a prompt
+  matches this project's memory with high confidence, it adds up to 3 one-line
+  entries (`[type] title — summary`) before the agent answers, framed with the
+  recall markers so a digest collapses them; otherwise it prints nothing. No
+  model call, no disk write, exit 0 on every path. `MEMARIUM_PROMPT_RECALL=0`
+  turns it off.
+- High confidence means an exact code signal (identifier, path, error name), or,
+  for this project's entries only, two or more matched prompt words that are not
+  stopwords and each appear in at most 1/8 of the ranked entries. Core rules
+  (already in the primer) and untrusted or unrated facts never show; global and
+  user entries need a code signal. The output stays within 700 characters.
+- It stays silent for empty prompts, slash commands, acknowledgements and
+  greetings, a cwd that is not an existing directory or not a synced project, and
+  any error. On a synthetic 1,005-entry store it takes 41–68 ms (p50), at most
+  72 ms with a 20 KB prompt.
+
+### Usage counts come only from recall
+
+- `memory-query` (and so `/memarium-context`) no longer writes `access.json`;
+  it still ranks with the read-only usage overlay. Only `recall` records an
+  access, so an entry that only `memory-query` surfaced no longer counts as used
+  for archival.
+
+### New procedurals skip review
+
+- A brand-new, unpinned `procedural` that supersedes nothing can be written with
+  `memory-write`. Core, pinned, trust raises, and any edit or supersede of an
+  existing core/procedural/pinned entry still need `memory-propose`, which still
+  accepts a new procedural for optional review; pending proposals keep working.
+- `memory-write` judges each item against the index as earlier items of the same
+  batch leave it, so a later item cannot edit or supersede a procedural the batch
+  just created.
+- The shared apply step refuses a batch in which an id would write the `.md`
+  file that belongs to a different id, live or earlier in the batch, so a new id
+  cannot replace another entry's body.
+- `/memarium`, `memarium-retro` and the README describe the rule;
+  `memarium-retro/SKILL.md` is trimmed to 3,105 bytes with every review rule
+  kept.
+
+### Drift check for memories whose files are gone
+
+- `memory-lint --cwd` reports `drifted-files` (warning) for an active memory of
+  the project whose repo-relative `sourceFiles` are all gone from the local repo,
+  and changes nothing. Pinned entries, absolute, URL and `..` paths, and
+  memories without source files are never flagged. The check runs only when the
+  cwd is in a git repo whose origin or root path names the project, and reads
+  `.git/config` instead of starting git.
+- `recall` and `prompt-recall` pass those ids to the scorer as `driftedIds`: the
+  score is multiplied by 0.7 and `whyRecalled` gains `drifted`, so a current
+  memory outranks it while a query that names it still finds it. Without
+  `driftedIds` the scorer ranks exactly as before, and it still does no I/O.
+
 ## 0.25.1 — 2026-12-07
 
 ### Hooks run the bundled CLI directly
