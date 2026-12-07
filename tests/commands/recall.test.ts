@@ -150,6 +150,19 @@ describe("recall (2-stage over typed memory)", () => {
     expect(readFileSync(idxPath, "utf8")).toBe(before); // synced index untouched
   });
 
+  it("bumps at most the top 5 content-hit results, even with 6 hits", async () => {
+    // 6 entries that all keyword-hit "widget" with equal scores
+    writeLocalIndex(Object.fromEntries(Array.from({ length: 6 }, (_, i) => {
+      const id = `semantic/code-demo/widget-${i + 1}`;
+      return [id, mk({ id, title: "widget thing", summary: "about widget", entities: ["widget"], path: `memory/${id}.md` })];
+    })));
+    const { loadUsage } = await import("../../src/memory/usage-store.js");
+    await run({ cwd: "/work/code-demo", q: "widget" });
+    const u = loadUsage(repo);
+    expect(Object.keys(u).length).toBe(5);                     // capped at 5
+    expect(u["semantic/code-demo/widget-6"]).toBeUndefined(); // lowest-ranked tie dropped
+  });
+
   // Cases from independent reviews. A memory that shares only a question
   // pattern (怎么, 怎么才能, 是怎么做的) or one side word with the query must not be
   // recorded as used; a topical match must be, including an exact term that

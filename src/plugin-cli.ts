@@ -155,6 +155,14 @@ export async function run(argv: string[]) {
     });
 
   program
+    .command("prompt-recall")
+    .description("UserPromptSubmit hook: print up to 3 framed project memories the prompt matches with high confidence, else nothing. Read-only, zero LLM, always exits 0; MEMARIUM_PROMPT_RECALL=0 turns it off.")
+    .action(async () => {
+      const { promptRecallCmd } = await import("./commands/prompt-recall.js");
+      await promptRecallCmd();
+    });
+
+  program
     .command("retro-gate")
     .description("Read-only advisory Stop gate: inspect current-turn tool results and bounded Bash mutation evidence; request one retro assessment unless already prompted, captured or declined. Never forces a memory write or calls an LLM; malformed input is nonblocking.")
     .action(async () => {

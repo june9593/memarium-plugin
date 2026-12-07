@@ -134,8 +134,9 @@ The short aliases below work when no other command uses the same name.
 - **`/memarium-recall`** — 2-stage ranked recall over typed memory (score the index → Read the top entries).
 - **`/memarium-retro`** — assess the current task for reusable insights; deduplicate and capture only useful memory, respecting the proposal gate.
 - **SessionStart hook** — auto-injects the project primer so a new session starts informed. It stays under Claude Code's 10,000-character hook limit: core rules in full, facts and procedures by title.
+- **UserPromptSubmit hook** — when a prompt matches this project's memory with high confidence (an exact code identifier, or two or more matched words that outweigh scope, recency and importance), adds up to 3 one-line entries before the agent answers; otherwise it adds nothing. It skips slash commands and short acknowledgements, calls no model, writes nothing, and stays under 700 characters. Set `MEMARIUM_PROMPT_RECALL=0` to turn it off.
 
-The primer is injected automatically; ranked recall is an agent-invoked skill.
+The primer and these prompt hints are injected automatically; full ranked recall is an agent-invoked skill.
 The Stop hook can request one retro assessment after completed file-edit tools
 or supported Bash write evidence (Git commits, cat redirects, in-place sed,
 inline/heredoc Python writes). It is not a general shell side-effect detector:
@@ -206,7 +207,7 @@ configuration changes belong to the user's setup/configuration workflow.
 ### Repo layout
 
 - `skills/` — the four canonical in-session workflows: digest, context, recall, and retro; no duplicate command wrappers.
-- `hooks/` — automatic SessionStart primer + advisory Stop assessment.
+- `hooks/` — automatic SessionStart primer, high-confidence UserPromptSubmit hints + advisory Stop assessment.
 - `bin/memarium-plugin.js` — bundled CLI invoked by the skills (single esbuild output; not on PATH).
 - `src/` — TypeScript source · `tests/` — vitest suite (`npm install && npx vitest run`).
 - `docs/` — GitHub Pages source (product landing page).
@@ -304,8 +305,9 @@ memarium 刻意建立在公开研究和清晰的取舍之上,而不是凭空发�
 - **`/memarium-recall`** —— 两阶段召回 typed memory(给 index 打分 → Read 命中的条目)。
 - **`/memarium-retro`** —— 检查当前任务是否产生可复用经验,去重后按审批规则记录;没有新知识就不写。
 - **SessionStart hook** —— 自动注入项目 primer,新会话一开始就有底。输出控制在 Claude Code 的 hook 上限(10,000 字符)以内:core 规则带完整正文,事实和流程只列标题。
+- **UserPromptSubmit hook** —— 提示高置信命中本项目记忆时(精确的代码标识符,或至少 2 个命中词、且分量超过 scope、时近和重要度的加分),在 agent 作答前附上至多 3 条单行条目;否则什么都不加。斜杠命令和简短确认语直接跳过;不调模型、不写盘,输出不超过 700 字符。设置 `MEMARIUM_PROMPT_RECALL=0` 可关闭。
 
-自动注入的是 primer;排序召回仍需 agent 调用 skill。Stop hook 在已完成的
+自动注入的是 primer 和上述提示;完整的排序召回仍需 agent 调用 skill。Stop hook 在已完成的
 文件编辑或支持的 Bash 修改迹象后,可要求一次 retro 检查(Git 提交、cat 重定向、
 sed 原地修改、Python inline/heredoc 写入)。它不是通用 shell 副作用分析器,
 未知脚本可能需要显式回顾。只读操作不打扰,尊重用户拒绝,不强迫每轮生成记忆;
@@ -369,7 +371,7 @@ memarium resume <sessionId>
 ### 仓库布局
 
 - `skills/` —— digest、context、recall、retro 四个完整工作流;不再注册同名转发壳。
-- `hooks/` —— 自动 SessionStart primer + 建议性的 Stop 回顾检查。
+- `hooks/` —— 自动 SessionStart primer、高置信 UserPromptSubmit 提示 + 建议性的 Stop 回顾检查。
 - `bin/memarium-plugin.js` —— skill 调用的打包 CLI(单 esbuild 输出;不进 PATH)。
 - `src/` —— TypeScript 源 · `tests/` —— vitest(`npm install && npx vitest run`)。
 - `docs/` —— GitHub Pages 源(产品落地页)。

@@ -4,8 +4,8 @@ import { loadSessionTimes } from "../memory/evidence-time.js";
 import { resolveProjectFromCwd, resolveProjectFromCwdWithIndex } from "../_shared/project-resolve.js";
 import { loadIndex } from "../_shared/index-store.js";
 import { resolveMemoryView, resolveEntryAbsPath, type MemoryView } from "../memory/source-resolver.js";
-import { scoreMemories, isArchived, usedIds, type ScoredMemory } from "../memory/score.js";
-import { loadUsage, bumpUsage, overlayUsage } from "../memory/usage-store.js";
+import { scoreMemories, isArchived, type ScoredMemory } from "../memory/score.js";
+import { loadUsage, overlayUsage } from "../memory/usage-store.js";
 import { framedJson } from "../spool/writer.js";
 // R2 cold-storage valve — SHARED with `recall` (src/memory/cold-pass.ts) so both
 // primary recall surfaces honour archival's "wrongly-archived resurfaces on
@@ -161,12 +161,8 @@ export async function memoryDedupBatchCmd(opts: MemoryQueryOptions & { input: st
   return result;
 }
 
-// Only content-hit results are recorded as an "access" (see cold-pass.ts for the
-// marker list) — bumping baseline entries would let an unrelated query (e.g.
-// "kubernetes helm") slowly inflate high-importance memories and poison local
-// preference.
-const BUMP_TOP_N = 5;
-
+/** Read-only: ranks with the device-local usage overlay but records no usage;
+ *  only `recall` counts an access in access.json. */
 export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQueryResult> {
   const cfg = readPluginConfig();
   const cwd = opts.cwd ?? process.cwd();
@@ -183,7 +179,7 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   // Overlay device-local usage onto the in-memory entries BEFORE scoring, so
   // accessCount/lastAccess affect ranking. This runs on EVERY path (incl. the
   // empty-q load used by /memarium-context) — overlay is read-only and
-  // never persisted back to the synced index. (Bumping is separate; see below.)
+  // never persisted back to the synced index.
   const usage = loadUsage(cfg.repoPath);
   overlayUsage(entries, usage);
 
@@ -272,23 +268,6 @@ export async function memoryQueryCmd(opts: MemoryQueryOptions): Promise<MemoryQu
   // machine payload for the skill (memory-query is consumed as JSON). Lines are
   // rendered by the shared cold pass so `recall` prints the identical hint.
   for (const line of renderColdHints(coldStorage)) console.error(line);
-
-  // BUMP (the ONLY write side effect) — only on a real recall: non-empty query
-  // AND a content hit. Take the top BUMP_TOP_N content-hit, finite-scored
-  // results (scored is already sorted desc). Empty-q refreshes and pure
-  // scope/importance/recency baseline hits never bump. Writes the local sidecar
-  // only — never the synced index. Best-effort: usage tracking must never break
-  // recall, so any sidecar write failure is swallowed.
-  if ((opts.q ?? "").trim() !== "") {
-    try {
-      const bumpIds = usedIds(
-        scored.filter((s) => Number.isFinite(s.score) && isContentHit(s)).map((s) => ({
-          id: s.entry.id, whyRecalled: s.whyRecalled, title: s.entry.title, summary: s.entry.summary, entities: s.entry.entities,
-        })),
-        opts.q ?? "", BUMP_TOP_N);
-      bumpUsage(cfg.repoPath, bumpIds, now);
-    } catch { /* usage is non-essential telemetry; never fail a recall over it */ }
-  }
 
   return payload;
 }
