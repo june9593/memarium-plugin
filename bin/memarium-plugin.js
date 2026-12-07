@@ -10044,7 +10044,7 @@ var init_leak_scan = __esm({
       // home path). The username segment ends at a slash/whitespace/quote OR
       // end-of-string, so a terminal path like `/home/alice` (no trailing slash) is
       // still caught. Case-insensitive: Windows and macOS filesystems are
-      // case-insensitive, so `C:\users\…` / `/home/…` must not slip past.
+      // case-insensitive, so `C:\users\…` or a lowercase macOS Users path must not slip past.
       { kind: "home-path", severity: "high", re: /(?<!\w)(?:\/(?:Users|home)\/[^/\s'")]+|[A-Za-z]:\\Users\\)/i },
       // Secret-shaped tokens: OpenAI sk-/sk-proj-, GitHub PAT, Slack xox*, AWS AKIA, a
       // JWT, a PEM key. The `\b` before the group anchors the prefix (so hyphenated

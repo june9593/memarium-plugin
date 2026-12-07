@@ -154,7 +154,7 @@ Readers return their threads' episodics (P4); merge them and continue at P4b.
 author `active`; work status goes in the body. Imperative agent-reuse voice;
 keep hashes, commands and errors verbatim, one small code block per section at
 most. Paths repo-relative: the write guard rejects an absolute home path
-(`/home/…`, `C:\Users\…`) in ANY field. `blocked` beats an
+(a macOS Users path, `/home/…`, `C:\Users\…`) in ANY field. `blocked` beats an
 overstated outcome. Keep `threadId` stable. Build the JSON with the Write tool
 (Python only to merge files); never `cat <<EOF` a big batch or script the
 bodies — they are your output.
