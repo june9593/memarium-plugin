@@ -99,7 +99,7 @@ describe("isStaleProvenance", () => {
 
 
 describe("loadKnownSessions: source-tool allowlist", () => {
-  it("trusts a well-formed mixed Claude, Copilot, and Codex spool index", () => {
+  it("trusts a well-formed mixed Claude, Copilot, Codex, and Antigravity spool index", () => {
     const repo = mkdtempSync(join(tmpdir(), "memarium-known-tools-"));
     try {
       mkdirSync(join(repo, ".memarium"), { recursive: true });
@@ -109,12 +109,14 @@ describe("loadKnownSessions: source-tool allowlist", () => {
           "claude:claude-full-id": { tool: "claude", sessionId: "claude-full-id" },
           "copilot:copilot-full-id": { tool: "copilot", sessionId: "copilot-full-id" },
           "codex:codex-full-id": { tool: "codex", sessionId: "codex-full-id" },
+          "antigravity:ag-full-id": { tool: "antigravity", sessionId: "ag-full-id" },
         },
       }));
       expect(loadKnownSessions(repo)).toEqual(new Set([
         "claude-full-id",
         "copilot-full-id",
         "codex-full-id",
+        "ag-full-id",
       ]));
     } finally {
       rmSync(repo, { recursive: true, force: true });
