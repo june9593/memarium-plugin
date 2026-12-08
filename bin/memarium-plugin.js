@@ -3316,7 +3316,9 @@ var init_consumed = __esm({
 
 // src/_shared/digest/project-filter.ts
 function isRealProjectPath(slugOrPath) {
-  if (!slugOrPath || slugOrPath === "root" || slugOrPath === "home") return false;
+  if (!slugOrPath || slugOrPath === "root" || slugOrPath === "home" || slugOrPath === "claude-desktop" || slugOrPath === "outside-of-project") {
+    return false;
+  }
   const lower = slugOrPath.toLowerCase();
   if (lower.includes(".worktrees-")) return false;
   if (lower.endsWith(".code-workspace") || lower.endsWith("-workspacestorage")) return false;
@@ -10499,7 +10501,7 @@ var init_known_sessions = __esm({
   "src/memory/known-sessions.ts"() {
     "use strict";
     init_index_store();
-    KNOWN_TOOLS = /* @__PURE__ */ new Set(["claude", "copilot", "codex"]);
+    KNOWN_TOOLS = /* @__PURE__ */ new Set(["claude", "copilot", "codex", "antigravity"]);
     SESSION_ID_PREFIX_MIN = 8;
   }
 });
