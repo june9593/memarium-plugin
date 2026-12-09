@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.31.0 — 2026-12-09
+
+### Antigravity sessions and fallback pseudo-projects
+
+- Accept `antigravity` index entries, which memarium 0.18.0 writes when it
+  syncs Antigravity conversations. Before this, one such entry made the
+  provenance checks in `memory-lint` and `memory-archive` skip the whole index,
+  and session times ignored those sessions.
+- Treat `claude-desktop` and `outside-of-project`, the labels memarium 0.18.0
+  gives sessions without a project folder, as pseudo-projects: they are not
+  listed or digested as projects.
+- Update the CLI together with this release: memarium 0.18.0 and plugin
+  0.31.0 share the `Tool` type and the project filter.
+
 ## 0.30.0 — 2026-12-08
 
 ### Recall hint before each prompt
